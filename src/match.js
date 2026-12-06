@@ -24,7 +24,11 @@ const KEYWORDS = {
   score: ['on the board', 'take the lead', 'takes the lead', 'retake the lead', 'retakes the lead', 'ties it', 'tie it', 'ties the game', 'answer', 'answers', 'respond', 'responds', 'strike', 'strikes', 'strike first', 'score', 'scores'],
   pass: ['pass', 'throw', 'throws', 'threw', 'dime', 'dimes', 'catch', 'catches', 'grab', 'snag', 'snags', 'connects', 'finds', 'hookup', 'hook up', 'toss', 'deep ball', 'bomb', 'airs it out', 'one handed', 'reception'],
   rush: ['run', 'runs', 'rush', 'rushes', 'rushing', 'scamper', 'scampers', 'scramble', 'scrambles', 'keeps it', 'carries', 'rumbles', 'trudges', 'burst', 'bursts', 'breaks free', 'sneak', 'tush push'],
-  compilation: ['highlights', 'top plays', 'best plays', 'every touchdown', 'every td', 'all touchdowns', 'full game', 'game recap', 'condensed game', 'mic d up', 'micd up', 'press conference', 'postgame', 'pregame', 'preview', 'all 22', 'reacts', 'reaction', 'reacting', 'interview', 'sits down', 'locker room', 'breaks down', 'film session'],
+  // How far the play went, in words. A title that disagrees with the play's yards is a
+  // different play: "squeezes in for the touchdown" is never the 40-yard run.
+  short: ['squeezes in', 'squeeze in', 'squeezes into', 'punches it in', 'punch it in', 'punches in', 'plunge', 'plunges', 'sneak', 'sneaks', 'sneaks in', 'qb sneak', 'tush push', 'dives in', 'dives into', 'leaps in', 'leaps into', 'plows in', 'plows into', 'powers in', 'muscles in', 'bulldozes', 'pushes in', 'pushes into', 'falls in', 'goal line', 'goalline', 'from the 1', 'from the one', '1 yard out', 'one yard out', 'over the pile', 'over the top', 'breaks the plane', 'short yardage'],
+  long: ['breaks free', 'breaks loose', 'breaks away', 'breakaway', 'races', 'outruns', 'outraces', 'goes the distance', 'takes it the distance', 'cannot be caught', 'cant be caught', 'house call', 'all the way', 'untouched', 'goes deep', 'deep ball', 'deep shot', 'bomb', 'sprints', 'zooms', 'long td', 'long touchdown', 'long run', 'big run', 'explosive'],
+  compilation: ['highlights', 'top plays', 'so far', 'every catch', 'every touch', 'every snap', 'all his', 'mixtape', 'best of', 'best plays', 'every touchdown', 'every td', 'all touchdowns', 'full game', 'game recap', 'condensed game', 'mic d up', 'micd up', 'press conference', 'postgame', 'pregame', 'preview', 'all 22', 'reacts', 'reaction', 'reacting', 'interview', 'sits down', 'locker room', 'breaks down', 'film session'],
 };
 
 // Last names that are also everyday words. On their own they're weak evidence.
@@ -167,6 +171,20 @@ export function scoreFeatures(a, play, game, { publishedAt = null, useTime = tru
     typeMatch = true;
     reasons.push('return');
   }
+  if ((play.kind === 'pass' || play.kind === 'rush') && !tags.has('turnover') && play.yards != null) {
+    if (a.kw.short && !a.kw.long) {
+      if (play.yards >= 15) {
+        s -= 0.35;
+        reasons.push(`title says a short play, this one went ${play.yards} yards`);
+      } else if (play.yards <= 3) s += 0.1;
+    }
+    if (a.kw.long && !a.kw.short) {
+      if (play.yards <= 5) {
+        s -= 0.35;
+        reasons.push(`title says a long play, this one went ${play.yards} yard${play.yards === 1 ? '' : 's'}`);
+      } else if (play.yards >= 20) s += 0.1;
+    }
+  }
   if (a.kw.pass && play.kind === 'pass') s += 0.05;
   if (a.kw.rush && play.kind === 'rush') s += 0.05;
   if (a.kw.pass && !a.kw.rush && play.kind === 'rush') s -= 0.05;
@@ -203,8 +221,11 @@ export function scoreFeatures(a, play, game, { publishedAt = null, useTime = tru
     const wall = play.wallclock ? Date.parse(play.wallclock) : NaN;
     if (Number.isFinite(pub) && Number.isFinite(wall)) {
       const delayMin = (pub - wall) / 60_000;
-      if (delayMin < -3) return { score: 0, reasons: ['published before the play'] };
-      s += 0.15 * Math.exp(-Math.max(delayMin, 0) / 30);
+      // ESPN logs a play within seconds; the fastest clips go up minutes later. (Dec 6 2026: a
+      // clip posted 54 s before a 40-yard TD was the same player's 1-yard TD from 11 min earlier.)
+      if (delayMin < 0) return { score: 0, reasons: ['published before the play'] };
+      // Under a minute is too fast to be this play's clip; after ~5 min, the older the play the less likely.
+      if (delayMin >= 1) s += 0.15 * Math.exp(-Math.max(delayMin - 5, 0) / 30);
       if (delayMin > 24 * 60) s -= 0.1;
       // Single-play cuts go up within minutes. Hours later it's usually a recap or reaction.
       if (delayMin > 120) {
@@ -249,7 +270,7 @@ function latestScoreBefore(scoresByTeam, team, pub) {
   let latest = null;
   for (const p of list) {
     const wall = Date.parse(p.wallclock);
-    if (wall <= pub + 60_000) latest = p;
+    if (wall <= pub) latest = p;
   }
   if (!latest || pub - Date.parse(latest.wallclock) > 45 * 60_000) return null;
   return latest.id;
@@ -312,7 +333,7 @@ export function matchClips({ games, plays, clips, allPlays = plays, floor = 0.35
       if (clip.gameId && play.gameId !== clip.gameId) return false;
       if (!Number.isFinite(pub)) return true;
       const wall = play.wallclock ? Date.parse(play.wallclock) : NaN;
-      if (Number.isFinite(wall)) return pub >= wall - 180_000 && pub <= wall + 72 * 3_600_000;
+      if (Number.isFinite(wall)) return pub >= wall && pub <= wall + 72 * 3_600_000;
       const start = game.start ? Date.parse(game.start) : NaN;
       return !Number.isFinite(start) || (pub >= start && pub <= start + 72 * 3_600_000);
     });
@@ -342,7 +363,7 @@ export function matchClips({ games, plays, clips, allPlays = plays, floor = 0.35
     let confidence = best ? best.score : 0;
     const reasons = best ? [...best.reasons] : [];
     if (best && second && best.raw - second.raw < 0.08) {
-      confidence = Math.max(0, confidence - 0.15);
+      confidence = Math.max(0, Math.min(confidence - 0.15, 0.55));
       reasons.push(`ambiguous with another play (${second.play.description})`);
     }
     if (!best || confidence < floor) {

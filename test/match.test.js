@@ -110,3 +110,67 @@ test('parseEmbeddable reads the embed page status in every escaping style', asyn
   assert.equal(await checkEmbeddable({ text: async () => { throw new Error('offline'); } }, 'l3C7H2RvZVM'), null);
   assert.equal(await checkEmbeddable(http, 'not a video id!'), null);
 });
+
+// Regression (Dec 6 2026, PHI @ ARI): Saquon Barkley scored on a 1-yard run (Q2 10:45) and a
+// 40-yard run (Q2 7:18). The Eagles' "squeezes in for the touchdown" clip of the 1-yard TD was
+// posted 54 s before the 40-yard TD happened, yet got matched to the 40-yard TD.
+function barkleyGame() {
+  const team = (id, abbreviation, displayName) => ({ id, abbreviation, displayName, name: displayName.split(' ').pop() });
+  const competitors = [
+    { homeAway: 'home', team: team('22', 'ARI', 'Arizona Cardinals'), score: '14' },
+    { homeAway: 'away', team: team('21', 'PHI', 'Philadelphia Eagles'), score: '28' },
+  ];
+  const game = parseEvent({ id: '401873104', shortName: 'PHI @ ARI', date: '2026-12-06T21:05Z', status: { type: { state: 'in', shortDetail: '5:57 - 2nd' } }, competitions: [{ competitors }] }, 13);
+  const td = (id, text, yards, wallclock, away, clock) => ({
+    id, sequenceNumber: id.slice(9), type: { text: 'Rushing Touchdown' }, text, statYardage: yards, wallclock,
+    awayScore: away, homeScore: 14, period: { number: 2 }, clock: { displayValue: clock }, scoringPlay: true,
+    start: { down: 1, distance: 10 }, isTurnover: false,
+  });
+  const summary = {
+    boxscore: { players: [{ team: { abbreviation: 'PHI' }, statistics: [{ athletes: [{ athlete: { id: '3929630', firstName: 'Saquon', lastName: 'Barkley', displayName: 'Saquon Barkley' } }] }] }] },
+    drives: { previous: [
+      { id: '1', team: { id: '21', abbreviation: 'PHI' }, plays: [td('4018731041265', '(No Huddle, Shotgun) S.Barkley up the middle for 1 yard, TOUCHDOWN. J.Elliott extra point is GOOD, Center-R.Underwood, Holder-B.Mann.', 1, '2026-12-06T21:52:44Z', 21, '10:45')] },
+      { id: '2', team: { id: '21', abbreviation: 'PHI' }, plays: [td('4018731041478', '(Shotgun) S.Barkley left guard for 40 yards, TOUCHDOWN. J.Elliott extra point is GOOD, Center-R.Underwood, Holder-B.Mann.', 40, '2026-12-06T22:03:56Z', 28, '7:18')] },
+    ] },
+    winprobability: [],
+  };
+  return { game, plays: parseSummary(summary, game) };
+}
+
+test('a clip posted before a play happened goes to the earlier play it shows', async () => {
+  const { makeClip } = await import('../src/sources/youtube.js');
+  const { game, plays } = barkleyGame();
+  const clip = makeClip({ videoId: 'GI7s4FQFhNM', channelId: 'UCaogx6OHpsGg0zuGRKsjbtQ', channelName: 'Philadelphia Eagles', title: 'Saquon Barkley squeezes in for the touchdown #shorts', description: '', publishedAt: '2026-12-06T22:03:02Z' });
+  const r = matchClips({ games: [game], plays, clips: [clip] });
+  const a = r.assignments.get(clip.id);
+  assert.equal(plays.find((p) => p.id === a.playId).description, 'Saquon Barkley 1-yard TD run');
+  assert.ok(a.confidence >= 0.8, `confidence ${a.confidence}`);
+});
+
+test('"squeezes in" is a short play, even when both TDs came before the clip', async () => {
+  const { makeClip } = await import('../src/sources/youtube.js');
+  const { game, plays } = barkleyGame();
+  const clip = makeClip({ videoId: 'GI7s4FQFhNM', channelId: 'UCaogx6OHpsGg0zuGRKsjbtQ', channelName: 'Philadelphia Eagles', title: 'Saquon Barkley squeezes in for the touchdown #shorts', description: '', publishedAt: '2026-12-06T22:16:00Z' });
+  const a = matchClips({ games: [game], plays, clips: [clip] }).assignments.get(clip.id);
+  assert.equal(plays.find((p) => p.id === a.playId).yards, 1);
+  const long = makeClip({ videoId: 'longrunclip', channelId: 'UCaogx6OHpsGg0zuGRKsjbtQ', channelName: 'Philadelphia Eagles', title: 'Saquon Barkley breaks free and cannot be caught! #shorts', description: '', publishedAt: '2026-12-06T22:16:00Z' });
+  const b = matchClips({ games: [game], plays, clips: [long] }).assignments.get(long.id);
+  assert.equal(plays.find((p) => p.id === b.playId).yards, 40);
+});
+
+test('a clip that could be either of two plays is low confidence, not a strong match', async () => {
+  const { makeClip } = await import('../src/sources/youtube.js');
+  const { game, plays } = barkleyGame();
+  const clip = makeClip({ videoId: 'genericclip', channelId: 'UCaogx6OHpsGg0zuGRKsjbtQ', channelName: 'Philadelphia Eagles', title: 'Saquon Barkley scores again! #shorts', description: '', publishedAt: '2026-12-06T22:16:00Z' });
+  const r = matchClips({ games: [game], plays, clips: [clip] });
+  const a = r.assignments.get(clip.id);
+  if (a) {
+    assert.ok(a.confidence <= 0.55, `confidence ${a.confidence}`);
+    const m = r.byPlay.get(a.playId).find((x) => x.clip.id === clip.id);
+    assert.ok(m.reasons.some((x) => x.startsWith('ambiguous')));
+  }
+});
+
+test('"so far" clips are compilations', () => {
+  assert.ok(analyzeText('All Eli Raridon so far 🔥 📺CBS #patriots #nfl #shorts').kw.compilation);
+});

@@ -162,10 +162,11 @@ curl 'http://127.0.0.1:8787/v1/highlights?team=CLE&types=td'
    - yardage in the title (`66-YARD TD`) vs. the play's yards
    - play-type words (TD, pick, strip sack, field goal, return, safety...)
    - team names, the channel's own team and matchup tags like `#CINatCLE`
-   - publish time: clips go up 2-15 minutes after a play, and can't come before it.
+   - publish time: clips go up minutes after a play, so a clip posted before a play can't show it
+   - how far the play went in words: "squeezes in" or "punches it in" is a short play, "breaks free" or "cannot be caught" a long one
 
    Titles that name a team from another game, look like compilations, or only mention a word that happens to be a first name ("just how they *drew* it up") are pushed down.
-4. **Each clip goes to the single play it fits best.** Close calls get their confidence reduced and say which other play they were confused with. `high` ≥ 0.8, `medium` ≥ 0.6, `low` below that.
+4. **Each clip goes to the single play it fits best.** When a clip fits two plays about equally (say, two TDs by the same player and a title with no yardage), it's marked low confidence (0.55 at most) and says which other play it was confused with, instead of guessing. `high` ≥ 0.8, `medium` ≥ 0.6, `low` below that.
 
 Clips that aren't plays (warmups, cleats, tunnel walks) simply don't match anything. `GET /v1/clips` shows every clip and where it went, so you can check the work.
 
