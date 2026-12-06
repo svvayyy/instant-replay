@@ -23,7 +23,14 @@ function attr(xml, name, attribute) {
   return m ? decodeEntities(m[1]) : null;
 }
 
+const VIDEO_ID = /^[A-Za-z0-9_-]{6,20}$/;
+
 export function makeClip({ videoId, channelId, channelName, title, description, publishedAt, url, thumbnail, views }) {
+  // Feed data is untrusted: only accept real video ids and YouTube URLs.
+  if (!VIDEO_ID.test(videoId || '')) return null;
+  if (!/^https:\/\/(?:www\.)?youtube\.com\/(?:watch\?v=|shorts\/)[A-Za-z0-9_-]+$/.test(url || '')) url = null;
+  if (!/^https:\/\/i\d?\.ytimg\.com\//.test(thumbnail || '')) thumbnail = null;
+  const published = publishedAt ? new Date(publishedAt) : null;
   return {
     id: `youtube:${videoId}`,
     source: 'youtube',
@@ -35,7 +42,7 @@ export function makeClip({ videoId, channelId, channelName, title, description, 
     url: url || `https://www.youtube.com/watch?v=${videoId}`,
     embedUrl: `https://www.youtube.com/embed/${videoId}`,
     thumbnail: thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-    publishedAt: publishedAt ? new Date(publishedAt).toISOString() : null,
+    publishedAt: published && !Number.isNaN(published.getTime()) ? published.toISOString() : null,
     views: Number.isFinite(views) ? views : null,
   };
 }
@@ -58,7 +65,7 @@ export function parseRss(xml) {
         views: views != null ? Number(views) : undefined,
       });
     })
-    .filter((c) => c.videoId);
+    .filter(Boolean);
 }
 
 export async function fetchChannelRss(http, channelId) {
@@ -99,5 +106,5 @@ export async function fetchChannelUploadsApi(http, channelId, apiKey, { since, m
     pageToken = data.nextPageToken;
     if (reachedOld || !pageToken) break;
   }
-  return clips.filter((c) => c.videoId);
+  return clips.filter(Boolean);
 }

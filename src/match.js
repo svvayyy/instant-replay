@@ -249,12 +249,18 @@ function latestScoreBefore(scoresByTeam, team, pub) {
   return latest.id;
 }
 
-export function matchClips({ games, plays, clips, floor = 0.35 }) {
+export function matchClips({ games, plays, clips, allPlays = plays, floor = 0.35 }) {
   const gameById = new Map(games.map((g) => [g.id, g]));
+  const playById = new Map(allPlays.filter((p) => gameById.has(p.gameId)).map((p) => [p.id, p]));
   const byPlay = new Map();
   const gameVideos = new Map();
   const assignments = new Map();
   const unmatched = [];
+  const add = (play, match) => {
+    if (!byPlay.has(play.id)) byPlay.set(play.id, []);
+    byPlay.get(play.id).push(match);
+    assignments.set(match.clip.id, { playId: play.id, confidence: match.confidence });
+  };
 
   const scoresByTeam = new Map();
   for (const p of plays) {
@@ -265,6 +271,17 @@ export function matchClips({ games, plays, clips, floor = 0.35 }) {
   for (const list of scoresByTeam.values()) list.sort((x, y) => Date.parse(x.wallclock) - Date.parse(y.wallclock));
 
   for (const clip of clips) {
+    // Sources that name the exact play (ESPN clips) skip the guessing entirely.
+    const exactPlay = (clip.playIds || []).map((id) => playById.get(id)).find(Boolean);
+    if (exactPlay) {
+      add(exactPlay, { clip, confidence: 1, label: 'high', exact: true, reasons: [`exact play id from ${clip.channel ?? clip.source}`], strength: 99 });
+      continue;
+    }
+    if (clip.gameId && !gameById.has(clip.gameId)) {
+      unmatched.push(clip); // an ESPN clip from a game outside this slate
+      continue;
+    }
+
     const a = analyzeClip(clip);
     const pub = clip.publishedAt ? Date.parse(clip.publishedAt) : NaN;
     const teamContext = a.channelTeam ?? (a.teams.size === 1 ? [...a.teams][0] : null);
@@ -286,6 +303,7 @@ export function matchClips({ games, plays, clips, floor = 0.35 }) {
     const candidates = plays.filter((play) => {
       const game = gameById.get(play.gameId);
       if (!game) return false;
+      if (clip.gameId && play.gameId !== clip.gameId) return false;
       if (!Number.isFinite(pub)) return true;
       const wall = play.wallclock ? Date.parse(play.wallclock) : NaN;
       if (Number.isFinite(wall)) return pub >= wall - 180_000 && pub <= wall + 72 * 3_600_000;
@@ -326,10 +344,7 @@ export function matchClips({ games, plays, clips, floor = 0.35 }) {
       reasons.push(`ambiguous with another play (${second.play.description})`);
     }
     confidence = round(confidence, 2);
-    const match = { clip, confidence, label: confidenceLabel(confidence), reasons, strength: best.raw };
-    if (!byPlay.has(best.play.id)) byPlay.set(best.play.id, []);
-    byPlay.get(best.play.id).push(match);
-    assignments.set(clip.id, { playId: best.play.id, confidence });
+    add(best.play, { clip, confidence, label: confidenceLabel(confidence), reasons, strength: best.raw });
   }
 
   // Best evidence first; for equal evidence the earliest upload (usually the official single-play cut).

@@ -12,8 +12,11 @@ test('highlights: default categories, clips attached, notes', async () => {
   assert.equal(data.date, '20261206');
   assert.deepEqual(data.filters.types, ['td', 'long', 'turnover', 'return', 'safety', 'blocked']);
   const td = data.plays.find((p) => p.description === 'Shedeur Sanders 66-yard TD pass to KC Concepcion');
-  assert.equal(td.clips[0].url, 'https://www.youtube.com/shorts/td66aaaaaaa');
-  assert.equal(td.clips[0].label, 'high');
+  assert.equal(td.clips[0].source, 'espn', 'exact ESPN clip first');
+  const yt = td.clips.find((c) => c.source === 'youtube');
+  assert.equal(yt.url, 'https://www.youtube.com/shorts/td66aaaaaaa');
+  assert.equal(yt.embedUrl, 'https://www.youtube.com/embed/td66aaaaaaa');
+  assert.equal(yt.label, 'high');
   assert.ok(td.players.every((p) => !('lastKey' in p)), 'internal matching keys are not exposed');
   assert.equal(data.total, data.plays.length);
   assert.ok(data.withClips >= 4);
@@ -58,7 +61,7 @@ test('getPlay, findPlays, listClips', async () => {
   await assert.rejects(replay.findPlays({ query: ' ' }), (err) => err.status === 400);
 
   const clips = await replay.listClips({});
-  assert.equal(clips.total, 11);
+  assert.equal(clips.total, 14, '11 YouTube + 3 unexpired ESPN NFL clips');
   assert.equal(clips.clips.find((c) => c.id === 'youtube:td66aaaaaaa').matchedPlay.id, `${IDS.CIN_CLE}476`);
 });
 

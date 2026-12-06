@@ -67,11 +67,15 @@ async function load() {
       if (!plays.length && g.state === 'pre') continue;
       html += '<div class="game">' + esc(g.shortName) + ' <small>' + esc(g.away.score ?? '') + '–' + esc(g.home.score ?? '') + ' · ' + esc(g.detail) + '</small></div><div class="grid">';
       for (const pl of plays) {
-        const c = pl.clips[0];
+        const c = pl.clips.find((x) => x.embedUrl);
         html += '<div class="play"><div class="meta">Q' + esc(pl.period) + ' ' + esc(pl.clock) + ' · ' + pl.categories.map((t) => '<span class="tag">' + esc(t) + '</span>').join('') + '</div>';
         html += '<div class="desc">' + esc(pl.description) + '</div>';
         const shape = c && c.url.includes('/shorts/') ? 'portrait' : '';
-        html += c ? '<div class="clip"><iframe class="' + shape + '" loading="lazy" src="' + esc(c.embedUrl) + '" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><div class="why"><span class="' + esc(c.label) + '">' + esc(c.label) + ' ' + esc(c.confidence) + '</span> · ' + esc(c.channel) + ': ' + esc(c.title) + '</div></div>' : '<div class="none">No clip found yet</div>';
+        if (c) html += '<div class="clip"><iframe class="' + shape + '" loading="lazy" src="' + esc(c.embedUrl) + '" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><div class="why"><span class="' + esc(c.label) + '">' + esc(c.label) + ' ' + esc(c.confidence) + '</span> · ' + esc(c.channel) + ': ' + esc(c.title) + '</div></div>';
+        for (const l of pl.clips.filter((x) => x !== c)) {
+          html += '<div class="why">▶ <a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + esc(l.channel) + ': ' + esc(l.title) + '</a> <span class="' + esc(l.label) + '">' + (l.exact ? 'exact' : esc(l.label)) + '</span></div>';
+        }
+        if (!pl.clips.length) html += '<div class="none">No clip found yet</div>';
         html += '</div>';
       }
       html += '</div>';

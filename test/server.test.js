@@ -27,7 +27,9 @@ test('GET /v1/highlights returns plays with clips and CORS headers', async () =>
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('access-control-allow-origin'), '*');
   assert.equal(r.body.plays.length, 3);
-  assert.ok(r.body.plays.find((p) => p.yards === 66).clips[0].embedUrl.startsWith('https://www.youtube.com/embed/'));
+  const clips = r.body.plays.find((p) => p.yards === 66).clips;
+  assert.ok(clips.some((c) => c.embedUrl?.startsWith('https://www.youtube.com/embed/')));
+  assert.ok(clips.some((c) => c.exact && c.url.startsWith('https://www.espn.com/video/clip/')));
 });
 
 test('GET /v1/plays/:id, /v1/search, /v1/games, /v1/clips', async () => {

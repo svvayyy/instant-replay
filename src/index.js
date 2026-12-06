@@ -6,6 +6,7 @@ import { etDate, fetchScoreboard, fetchSummary, gameFromSummary, normalizeDate }
 import { createHttp, VERSION } from './http.js';
 import { matchClips, searchPlays } from './match.js';
 import { CATEGORIES, DEFAULT_TYPES, categoriesFor, isNotable, parseSummary, parseTypes } from './plays.js';
+import { fetchEspnClips } from './sources/espn-clips.js';
 import { fetchChannelRss, fetchChannelUploadsApi } from './sources/youtube.js';
 import { createClipStore } from './store.js';
 import { NFL_CHANNEL, TEAMS, canonicalAbbr } from './teams.js';
@@ -54,9 +55,10 @@ export function publicClip(clip) {
     channel: clip.channel,
     title: clip.title,
     url: clip.url,
-    embedUrl: clip.embedUrl,
+    embedUrl: clip.embedUrl ?? null,
     thumbnail: clip.thumbnail,
     publishedAt: clip.publishedAt,
+    ...(clip.expiresAt ? { expiresAt: clip.expiresAt } : {}),
   };
 }
 
@@ -95,6 +97,12 @@ export function createReplay({
     const starts = games.map((g) => Date.parse(g.start)).filter(Number.isFinite);
     const since = starts.length ? Math.min(...starts) - HOUR : Date.now() - 6 * HOUR;
     const sources = [];
+    try {
+      const clips = await fetchEspnClips(http);
+      sources.push({ source: 'espn-clips', channel: 'ESPN', ok: true, clips: clips.length, new: store.upsert(clips) });
+    } catch (err) {
+      sources.push({ source: 'espn-clips', channel: 'ESPN', ok: false, error: err.message });
+    }
     await mapLimit(channels, 6, async (ch) => {
       let oldest = Infinity;
       try {
@@ -159,8 +167,9 @@ export function createReplay({
       const started = games.filter((g) => g.state !== 'pre');
       const sources = started.length ? await refreshClips(started) : [];
       const starts = started.map((g) => Date.parse(g.start)).filter(Number.isFinite);
-      const clips = starts.length ? store.query({ from: new Date(Math.min(...starts) - HOUR), to: new Date(Math.max(...starts) + 72 * HOUR) }) : [];
-      const matched = matchClips({ games, plays: plays.filter(isNotable), clips });
+      const live = (c) => !c.expiresAt || Date.parse(c.expiresAt) > now().getTime();
+      const clips = starts.length ? store.query({ from: new Date(Math.min(...starts) - HOUR), to: new Date(Math.max(...starts) + 72 * HOUR) }).filter(live) : [];
+      const matched = matchClips({ games, plays: plays.filter(isNotable), allPlays: plays, clips });
       return { key, label, games, plays, matched, clipsConsidered: clips, sources: [...errors, ...sources], builtAt: new Date().toISOString() };
     })();
 
@@ -199,14 +208,14 @@ export function createReplay({
       text: play.text,
       clips: matches
         .filter((m) => m.confidence >= minConfidence)
-        .map((m) => ({ ...publicClip(m.clip), confidence: m.confidence, label: m.label, reasons: m.reasons })),
+        .map((m) => ({ ...publicClip(m.clip), confidence: m.confidence, label: m.label, exact: Boolean(m.exact), reasons: m.reasons })),
     };
   }
 
   function notesFor(slate) {
     const notes = [];
     const oldest = Math.min(...slate.games.filter((g) => g.state !== 'pre').map((g) => Date.parse(g.start)).filter(Number.isFinite));
-    if (!youtubeApiKey && Number.isFinite(oldest) && Date.now() - oldest > 3 * HOUR) {
+    if (!youtubeApiKey && Number.isFinite(oldest) && now().getTime() - oldest > 3 * HOUR) {
       notes.push('Without YOUTUBE_API_KEY only the 15 newest uploads per channel are visible (plus anything this server already saved), so older plays may be missing clips. A free YouTube Data API key fixes that.');
     }
     if (slate.sources.some((s) => !s.ok)) notes.push('Some sources failed; see `sources`.');

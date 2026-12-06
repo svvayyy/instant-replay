@@ -218,6 +218,32 @@ export function cinFeed() {
   return rss(CIN_ID, 'Cincinnati Bengals', [{ id: 'boardkkkkkk', title: 'Bengals on the board #CINatCLE on CBS/Paramount+', published: '2026-12-06T18:22:00+00:00' }]);
 }
 
+/** ESPN's global clips feed: game clips carry the exact ESPN play id. */
+export function espnClipsFeed() {
+  const nfl = [{ type: 'league', leagueId: 28, description: 'NFL' }];
+  const clip = (id, headline, published, extra) => ({
+    id,
+    headline,
+    description: headline,
+    originalPublishDate: published,
+    timeRestrictions: { expirationDate: '2026-12-08T18:00:00Z' },
+    categories: nfl,
+    links: { web: { href: `https://www.espn.com/video/clip/_/id/${id}/slug` }, source: { href: 'https://cdn.example/raw.mp4' } },
+    thumbnail: `https://espnmedia-cdn.akamaized.net/${id}.jpg`,
+    ...extra,
+  });
+  return {
+    videos: [
+      clip(50700001, 'Live on CBS: Quincy Williams forces Samaje Perine fumble', '2026-12-06T18:20:00Z', { gameId: Number(CIN_CLE), plays: [{ id: Number(`${CIN_CLE}101`) }] }),
+      clip(50700002, 'Live on CBS: Shedeur Sanders finds KC Concepcion for a 66-yard Browns TD', '2026-12-06T18:33:18Z', { gameId: Number(CIN_CLE), plays: [{ id: Number(`${CIN_CLE}476`) }] }),
+      clip(50700003, 'Bengals QB exits with injury', '2026-12-06T18:45:00Z', { gameId: Number(CIN_CLE), plays: [] }),
+      clip(50700004, 'Old clip that already expired', '2026-12-06T18:46:00Z', { gameId: Number(CIN_CLE), plays: [{ id: Number(`${CIN_CLE}216`) }], timeRestrictions: { expirationDate: '2026-12-06T19:00:00Z' } }),
+      { ...clip(50700005, 'College hoops buzzer beater', '2026-12-06T18:50:00Z'), categories: [{ type: 'league', leagueId: 41, description: 'NCAAM' }] },
+      clip(50700006, 'Sneaky link', '2026-12-06T18:51:00Z', { links: { web: { href: 'javascript:alert(1)' } } }),
+    ],
+  };
+}
+
 /** A fake http client (same shape as createHttp()) that serves the fixtures. */
 export function fakeHttp({ calls = [] } = {}) {
   const route = (url) => {
@@ -231,6 +257,7 @@ export function fakeHttp({ calls = [] } = {}) {
       err.status = 404;
       throw err;
     }
+    if (url.includes('/v1/video/clips')) return espnClipsFeed();
     if (url.includes(`channel_id=${NFL_ID}`)) return nflFeed();
     if (url.includes(`channel_id=${CLE_ID}`)) return cleFeed();
     if (url.includes(`channel_id=${CIN_ID}`)) return cinFeed();
