@@ -11,6 +11,7 @@
 import { decodeEntities } from '../text.js';
 
 const RSS = 'https://www.youtube.com/feeds/videos.xml?channel_id=';
+const EMBED = 'https://www.youtube-nocookie.com/embed/';
 const API = 'https://www.googleapis.com/youtube/v3/playlistItems';
 
 function tag(xml, name) {
@@ -66,6 +67,34 @@ export function parseRss(xml) {
       });
     })
     .filter(Boolean);
+}
+
+/**
+ * Reads the embed page's preview playability status: true when the video can play in an
+ * embedded player on another website, false when the owner blocks that (the NFL and some
+ * teams do), null when the page doesn't say.
+ */
+export function parseEmbeddable(html) {
+  const q = String.raw`(?:\\x22|\\?")`; // the status sits in JSON that may be escaped
+  const m = String(html).match(new RegExp(`previewPlayabilityStatus${q}\\s*:\\s*\\{${q}status${q}\\s*:\\s*${q}([A-Z_]+)`));
+  if (!m) return null;
+  if (m[1] === 'OK') return true;
+  if (m[1] === 'UNPLAYABLE' || m[1] === 'LOGIN_REQUIRED') return false;
+  return null;
+}
+
+/**
+ * Can this video play embedded on `referer`'s site? Fetches the embed page the way a
+ * browser embedding it would (with a website referrer; without one YouTube always errors).
+ */
+export async function checkEmbeddable(http, videoId, { referer = 'https://svvayyy.github.io/' } = {}) {
+  if (!VIDEO_ID.test(videoId || '')) return null;
+  try {
+    const html = await http.text(`${EMBED}${videoId}`, { ttlMs: 6 * 3_600_000, headers: { referer, 'accept-language': 'en-US' } });
+    return parseEmbeddable(html);
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchChannelRss(http, channelId) {

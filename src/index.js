@@ -7,12 +7,12 @@ import { createHttp, VERSION } from './http.js';
 import { matchClips, searchPlays } from './match.js';
 import { CATEGORIES, DEFAULT_TYPES, categoriesFor, isNotable, parseSummary, parseTypes } from './plays.js';
 import { fetchEspnClips } from './sources/espn-clips.js';
-import { fetchChannelRss, fetchChannelUploadsApi } from './sources/youtube.js';
+import { checkEmbeddable, fetchChannelRss, fetchChannelUploadsApi } from './sources/youtube.js';
 import { createClipStore } from './store.js';
 import { NFL_CHANNEL, TEAMS, canonicalAbbr } from './teams.js';
 import { normalize } from './text.js';
 
-export { VERSION, CATEGORIES, DEFAULT_TYPES, createHttp, createClipStore };
+export { VERSION, CATEGORIES, DEFAULT_TYPES, checkEmbeddable, createHttp, createClipStore };
 
 const HOUR = 3_600_000;
 
@@ -59,6 +59,8 @@ export function publicClip(clip) {
     thumbnail: clip.thumbnail,
     publishedAt: clip.publishedAt,
     ...(clip.expiresAt ? { expiresAt: clip.expiresAt } : {}),
+    // Whether embedUrl can play on other websites, when it has been checked (see checkEmbeddable).
+    ...(typeof clip.embeddable === 'boolean' ? { embeddable: clip.embeddable } : {}),
   };
 }
 

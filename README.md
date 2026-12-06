@@ -175,6 +175,7 @@ Clips that aren't plays (warmups, cleats, tunnel walks) simply don't match anyth
 - **Not every play gets a clip.** Official channels post touchdowns, turnovers and wild plays, not every 22-yard catch. Plays without a clip have `clips: []`.
 - **Unofficial data.** ESPN's site API is public but undocumented and could change. This project isn't affiliated with the NFL, ESPN, YouTube or any team.
 - **ESPN clips are links, not embeds,** and ESPN removes game clips after about 48 hours, so they disappear from results after their `expiresAt`. Use a clip's `embedUrl` (YouTube) when you want a player in your page.
+- **Some channels block embedding.** The NFL's own channel and some teams' (the 49ers, for one) don't let their videos play on other sites, so their `embedUrl` shows "Video unavailable". `checkEmbeddable(http, videoId)` in the library tells you ahead of time (it reads the embed page's playability status). The site checks every clip and links blocked ones to YouTube instead, and clips that have been checked carry `"embeddable": true|false`.
 - **Links only.** instant-replay never downloads or rehosts video. It only links to and embeds clips the NFL and teams posted themselves, so views and ads go to the owners. Please keep it that way if you fork it.
 
 ## Use it as a library

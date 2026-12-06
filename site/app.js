@@ -154,8 +154,45 @@ function thumbnail(id) {
   return img;
 }
 
-// The NFL's own channel blocks its videos from playing on other sites; team channels allow it.
-const embeddable = (c) => youtubeId(c) && c.channel !== 'NFL';
+// Some channels (the NFL, the 49ers...) block their videos from playing on other sites.
+// The data file says which clips were checked; unchecked NFL clips are assumed blocked.
+const blockedHere = new Set(); // videos that failed to play during this visit
+const embeddable = (c) => {
+  const id = youtubeId(c);
+  if (!id || blockedHere.has(id) || c.embeddable === false) return false;
+  return c.embeddable === true || c.channel !== 'NFL';
+};
+
+const YT_ORIGIN = 'https://www.youtube-nocookie.com';
+
+/** Listens to the embedded player (YouTube's postMessage protocol) and calls onBlocked on a playback error. */
+function watchForBlock(frame, onBlocked) {
+  let timer = null;
+  let tries = 0;
+  const onMessage = (e) => {
+    if (e.origin !== YT_ORIGIN || e.source !== frame.contentWindow) return;
+    clearInterval(timer);
+    let data;
+    try {
+      data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+    } catch {
+      return;
+    }
+    if (data?.event === 'onError') {
+      window.removeEventListener('message', onMessage);
+      if (frame.isConnected) onBlocked(data.info);
+    } else if (data?.event === 'infoDelivery' && data.info?.playerState === 1) {
+      window.removeEventListener('message', onMessage); // it's playing
+    }
+  };
+  window.addEventListener('message', onMessage);
+  frame.addEventListener('load', () => {
+    timer = setInterval(() => {
+      if (++tries > 40 || !frame.isConnected) return clearInterval(timer);
+      frame.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), YT_ORIGIN);
+    }, 250);
+  }, { once: true });
+}
 
 // ---- Team colors: a gradient in the team's color with a jersey-mesh texture (see styles.css).
 
@@ -207,27 +244,36 @@ function graphic(play, tag, { href, label, button }) {
 }
 
 function mediaFor(play) {
-  // A team-channel YouTube clip plays right here when you tap Watch.
-  const yt = play.clips.find(embeddable);
+  // A YouTube clip that's allowed on other sites plays right here when you tap Watch.
+  const yt = play.clips.find((c) => embeddable(c) && c.embeddable === true) || play.clips.find(embeddable);
   if (yt) {
     const id = youtubeId(yt);
     const node = graphic(play, `${sourceName(yt)} clip`, { label: 'Play clip', button: { icon: true, text: 'Watch' } });
     node.addEventListener('click', () => {
       const frame = el('iframe', {
-        src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1`,
+        src: `${YT_ORIGIN}/embed/${id}?autoplay=1&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`,
         title: yt.title || play.description,
         allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
         referrerpolicy: 'strict-origin-when-cross-origin',
       });
-      node.replaceWith(el('div', { class: 'media' }, frame));
+      const holder = el('div', { class: 'media' }, frame);
+      node.replaceWith(holder);
       frame.focus();
+      // If the owner blocks playback here, swap back to the card with a YouTube link.
+      watchForBlock(frame, () => {
+        blockedHere.add(id);
+        const href = safeUrl(yt.url) || `https://www.youtube.com/watch?v=${id}`;
+        const link = graphic(play, 'Plays on YouTube only', { href, label: 'Watch on YouTube', button: { icon: true, text: 'Watch on YouTube ↗' } });
+        holder.replaceWith(link);
+        link.focus();
+      });
     }, { once: true });
     return { node, clip: yt };
   }
-  // NFL-channel clips can't play on other sites, so Watch opens YouTube.
-  const nfl = play.clips.find((c) => youtubeId(c) && safeUrl(c.url));
-  if (nfl) {
-    return { node: graphic(play, 'NFL clip', { href: safeUrl(nfl.url), label: 'Watch on YouTube', button: { icon: true, text: 'Watch on YouTube ↗' } }), clip: nfl };
+  // Clips blocked on other sites (the NFL's, the 49ers'...): Watch opens YouTube.
+  const blocked = play.clips.find((c) => youtubeId(c) && safeUrl(c.url));
+  if (blocked) {
+    return { node: graphic(play, `${sourceName(blocked)} clip`, { href: safeUrl(blocked.url), label: 'Watch on YouTube', button: { icon: true, text: 'Watch on YouTube ↗' } }), clip: blocked };
   }
   // ESPN clips can't be embedded either: Watch opens espn.com.
   const espn = play.clips.find((c) => c.source === 'espn' && safeUrl(c.url));

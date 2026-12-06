@@ -95,3 +95,18 @@ test('uppercase possessives and late reaction clips', () => {
   const a = [...r.assignments.values()][0];
   assert.ok(a && a.confidence <= 0.7, 'clips posted hours later are capped');
 });
+
+test('parseEmbeddable reads the embed page status in every escaping style', async () => {
+  const { parseEmbeddable, checkEmbeddable } = await import('../src/sources/youtube.js');
+  assert.equal(parseEmbeddable('x\\"previewPlayabilityStatus\\":{\\"status\\":\\"OK\\",'), true);
+  assert.equal(parseEmbeddable('"previewPlayabilityStatus":{"status":"UNPLAYABLE","reason":"Video unavailable"}'), false);
+  assert.equal(parseEmbeddable('previewPlayabilityStatus\\x22:{\\x22status\\x22:\\x22LOGIN_REQUIRED\\x22'), false);
+  assert.equal(parseEmbeddable('"previewPlayabilityStatus":{"status":"ERROR"}'), null);
+  assert.equal(parseEmbeddable('<html>no player here</html>'), null);
+  const seen = [];
+  const http = { text: async (url, opts) => { seen.push([url, opts.headers.referer]); return '"previewPlayabilityStatus":{"status":"UNPLAYABLE"}'; } };
+  assert.equal(await checkEmbeddable(http, 'l3C7H2RvZVM', { referer: 'https://example.com/' }), false);
+  assert.deepEqual(seen, [['https://www.youtube-nocookie.com/embed/l3C7H2RvZVM', 'https://example.com/']]);
+  assert.equal(await checkEmbeddable({ text: async () => { throw new Error('offline'); } }, 'l3C7H2RvZVM'), null);
+  assert.equal(await checkEmbeddable(http, 'not a video id!'), null);
+});

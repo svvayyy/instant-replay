@@ -14,13 +14,14 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { etDate, parseEvent } from '../src/espn.js';
-import { createClipStore, createHttp, createReplay } from '../src/index.js';
+import { checkEmbeddable, createClipStore, createHttp, createReplay } from '../src/index.js';
 
 const SCOREBOARD = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard';
 const TYPES = 'td,long,turnover,return,safety,blocked,fg';
 const MIN_CONFIDENCE = 0.6; // public showcase: medium and high matches only
 const MAX_CLIPS_PER_PLAY = 3;
 const HOUR = 3_600_000;
+const SITE_URL = process.env.SITE_URL || 'https://svvayyy.github.io/instant-replay/';
 const KEEP_TAGS = new Set(['td', 'int', 'fumble_lost', 'turnover', 'sack', 'safety', 'blocked', 'return', 'fg_good', 'two_point']);
 
 const args = process.argv.slice(2);
@@ -80,6 +81,7 @@ function compactClip(c) {
     exact: Boolean(c.exact),
     reasons: (c.reasons || []).slice(0, 4),
   };
+  if (typeof c.embeddable === 'boolean') out.embeddable = c.embeddable;
   if (c.expiresAt) out.expiresAt = c.expiresAt;
   return out;
 }
@@ -224,6 +226,29 @@ async function main() {
   }
 
   const withClips = [...byId.values()].map((p) => ({ ...p, clips: sortClips(p.clips) })).filter((p) => p.clips.length);
+
+  // Can each YouTube clip play on the site? The NFL and some teams block other websites.
+  // Known answers carry over from the last snapshot; new clips get checked once.
+  const known = new Map();
+  for (const p of previous?.plays || []) for (const c of p.clips || []) if (typeof c.embeddable === 'boolean') known.set(c.id, c.embeddable);
+  const toCheck = [];
+  for (const p of withClips) {
+    for (const c of p.clips) {
+      if (c.source !== 'youtube') continue;
+      if (typeof c.embeddable !== 'boolean' && known.has(c.id)) c.embeddable = known.get(c.id);
+      if (typeof c.embeddable !== 'boolean') toCheck.push(c);
+    }
+  }
+  const queue = [...toCheck];
+  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+    for (let c = queue.shift(); c; c = queue.shift()) {
+      const ok = await checkEmbeddable(http, c.id.split(':')[1], { referer: SITE_URL });
+      if (ok === null) continue;
+      c.embeddable = ok;
+      if (store.get(c.id)) store.upsert([{ id: c.id, embeddable: ok }]);
+    }
+  }));
+  if (toCheck.length) log(`checked ${toCheck.length} YouTube clip(s) for embedding: ${toCheck.filter((c) => c.embeddable === false).length} blocked`);
   withClips.sort((a, b) => Date.parse(a.wallclock) - Date.parse(b.wallclock) || a.id.localeCompare(b.id));
 
   const snapshot = {

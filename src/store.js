@@ -64,7 +64,7 @@ export function createClipStore({ file = defaultStorePath(), keepDays = 45, log 
         const prev = clips.get(c.id);
         if (!prev) added++;
         const next = { ...prev, ...c, firstSeenAt: prev?.firstSeenAt ?? now };
-        if (!prev || prev.title !== next.title || prev.publishedAt !== next.publishedAt || prev.expiresAt !== next.expiresAt) changed = true;
+        if (!prev || prev.title !== next.title || prev.publishedAt !== next.publishedAt || prev.expiresAt !== next.expiresAt || prev.embeddable !== next.embeddable) changed = true;
         clips.set(c.id, next);
       }
       if (changed) {
@@ -84,6 +84,9 @@ export function createClipStore({ file = defaultStorePath(), keepDays = 45, log 
         const t = c.publishedAt ? new Date(c.publishedAt).getTime() : NaN;
         return Number.isFinite(t) && t >= lo && t <= hi;
       });
+    },
+    get(id) {
+      return clips.get(id) ?? null;
     },
     get size() {
       return clips.size;
