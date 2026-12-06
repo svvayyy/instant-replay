@@ -2,7 +2,7 @@
 
 **A free, open-source API that tells you what just happened in an NFL game and gives you the video of that exact play.**
 
-**Site: [svvayyy.github.io/instant-replay](https://svvayyy.github.io/instant-replay/)**, with this week's big plays and their clips, refreshed during games.
+**Site: [instant-replay.swayyy.dev](https://instant-replay.swayyy.dev)**, with this week's big plays and their clips, refreshed during games.
 
 Ask it for the big plays (touchdowns, long runs and catches, turnovers, whatever you pick) and you get a plain-English description, yards, quarter and clock, the players involved, and links to the official NFL or team clip of that play. It works for apps (HTTP/JSON), for AI agents (built-in [MCP](https://modelcontextprotocol.io) server), and from your terminal.
 

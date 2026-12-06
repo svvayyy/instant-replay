@@ -87,7 +87,7 @@ export function parseEmbeddable(html) {
  * Can this video play embedded on `referer`'s site? Fetches the embed page the way a
  * browser embedding it would (with a website referrer; without one YouTube always errors).
  */
-export async function checkEmbeddable(http, videoId, { referer = 'https://svvayyy.github.io/' } = {}) {
+export async function checkEmbeddable(http, videoId, { referer = 'https://instant-replay.swayyy.dev/' } = {}) {
   if (!VIDEO_ID.test(videoId || '')) return null;
   try {
     const html = await http.text(`${EMBED}${videoId}`, { ttlMs: 6 * 3_600_000, headers: { referer, 'accept-language': 'en-US' } });

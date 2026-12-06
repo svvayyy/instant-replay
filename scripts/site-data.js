@@ -21,7 +21,7 @@ const TYPES = 'td,long,turnover,return,safety,blocked,fg';
 const MIN_CONFIDENCE = 0.6; // public showcase: medium and high matches only
 const MAX_CLIPS_PER_PLAY = 3;
 const HOUR = 3_600_000;
-const SITE_URL = process.env.SITE_URL || 'https://svvayyy.github.io/instant-replay/';
+const SITE_URL = process.env.SITE_URL || 'https://instant-replay.swayyy.dev/';
 const KEEP_TAGS = new Set(['td', 'int', 'fumble_lost', 'turnover', 'sack', 'safety', 'blocked', 'return', 'fg_good', 'two_point']);
 
 const args = process.argv.slice(2);
