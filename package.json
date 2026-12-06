@@ -20,7 +20,9 @@
     "start": "node bin/instant-replay.js serve",
     "mcp": "node bin/instant-replay.js mcp",
     "test": "node --test \"test/*.test.js\"",
-    "smoke": "node scripts/smoke.js"
+    "smoke": "node scripts/smoke.js",
+    "site:build": "sh scripts/build-site.sh",
+    "site:data": "node scripts/site-data.js"
   },
   "engines": {
     "node": ">=22"
@@ -41,7 +43,7 @@
     "type": "git",
     "url": "git+https://github.com/svvayyy/instant-replay.git"
   },
-  "homepage": "https://github.com/svvayyy/instant-replay#readme",
+  "homepage": "https://svvayyy.github.io/instant-replay/",
   "bugs": {
     "url": "https://github.com/svvayyy/instant-replay/issues"
   }

@@ -1,0 +1,90 @@
+name: Site
+
+# Deploys site/ to GitHub Pages, with this week's big plays baked into
+# site/data/latest.json. During NFL game windows it re-runs about every 20 minutes
+# (GitHub can delay scheduled runs) and only redeploys when the plays changed.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "src/**"
+      - "scripts/site-data.js"
+      - ".github/workflows/pages.yml"
+  schedule:
+    # Times are UTC. Sunday, Monday, Thursday and Saturday games, plus Thanksgiving.
+    - cron: "*/20 13-23 * * 0,1,4,6"
+    # Night games running past midnight UTC: Sat, Sun, Mon and Thu nights.
+    - cron: "*/20 0-5 * * 0,1,2,5"
+    # Christmas Day games.
+    - cron: "*/20 15-23 25 12 *"
+    # Once a day for other odd game days and to drop expired clips.
+    - cron: "17 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.data.outputs.changed }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Clips seen on earlier runs. The YouTube feeds only show each channel's 15
+      # newest uploads, so this is what keeps a whole game's clips.
+      - name: Restore clip cache
+        uses: actions/cache@v6
+        with:
+          path: .site-cache
+          key: site-data-${{ github.run_id }}
+          restore-keys: site-data-
+
+      - name: Refresh this week's plays
+        id: data
+        run: |
+          mkdir -p .site-cache
+          if [ -f .site-cache/latest.json ]; then cp .site-cache/latest.json site/data/latest.json; fi
+          node scripts/site-data.js --out site/data/latest.json --previous site/data/latest.json --store .site-cache/clips.json \
+            || echo "changed=false" >> "$GITHUB_OUTPUT"
+          cp site/data/latest.json .site-cache/latest.json
+
+      - name: Configure Pages
+        if: github.event_name != 'schedule' || steps.data.outputs.changed == 'true'
+        uses: actions/configure-pages@v6
+
+      - name: Upload site
+        if: github.event_name != 'schedule' || steps.data.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  # Upload and deploy run as separate jobs: in one job, deploy-pages can look for
+  # the artifact a moment before it is listed (actions/deploy-pages#451).
+  deploy:
+    needs: build
+    if: github.event_name != 'schedule' || needs.build.outputs.changed == 'true'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

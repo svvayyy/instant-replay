@@ -169,10 +169,11 @@ function kindOf(typeText, text, roles) {
   return 'other';
 }
 
-function tagsFor(p, typeText, text, kind, roles) {
+function tagsFor(p, typeText, rawText, text, kind, roles) {
   const tt = typeText.toLowerCase();
   const tags = new Set([kind]);
-  const nullified = /NULLIFIED|\bNo Play\b/i.test(text);
+  // Penalty text ("No Play") is stripped from `text`, so check the raw text here.
+  const nullified = /NULLIFIED|\bNo Play\b/i.test(rawText);
   if (nullified) tags.add('nullified');
   if (!nullified && (tt.includes('touchdown') || (p.scoringPlay && /TOUCHDOWN/.test(text)))) tags.add('td');
   if (tt.includes('interception') || /\bINTERCEPTED\b/.test(text)) tags.add('int');
@@ -258,8 +259,11 @@ export function parsePlay(p, ctx) {
   const typeText = p.type?.text || '';
   const text = p.text || '';
   const roles = extractRoles(text);
-  const kind = kindOf(typeText, text, roles);
-  const tags = tagsFor(p, typeText, text, kind, roles);
+  // Two-point tries and penalties are appended to the play text; only the play itself
+  // decides what kind of play it was ("...TOUCHDOWN. TWO-POINT ... pass to ..." is a run).
+  const clean = cleanText(text);
+  const kind = kindOf(typeText, clean, roles);
+  const tags = tagsFor(p, typeText, text, clean, kind, roles);
   const fg = text.match(/(\d+) yard field goal/);
   const offenseFirst = [ctx.offense, ctx.defense].filter(Boolean);
   const defenseFirst = [ctx.defense, ctx.offense].filter(Boolean);

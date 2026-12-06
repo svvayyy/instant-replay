@@ -99,3 +99,12 @@ test('parseTypes validates input', () => {
   assert.deepEqual(parseTypes(['all', 'td']), ['all']);
   assert.throws(() => parseTypes('td,dunks'), (err) => err.status === 400 && /dunks/.test(err.message));
 });
+
+test('a two-point try appended to a rushing TD does not turn it into a pass', () => {
+  const game = parseEvent(scoreboard().events[0], 13);
+  const summary = summaryCinCle();
+  summary.drives.previous[1].plays[0].text = 'D.Sampson left end for 17 yards, TOUCHDOWN. TWO-POINT CONVERSION ATTEMPT. S.Sanders pass to K.Concepcion is complete. ATTEMPT SUCCEEDS.';
+  const play = parseSummary(summary, game).find((p) => p.id.endsWith('148'));
+  assert.equal(play.kind, 'rush');
+  assert.equal(play.description, 'Dylan Sampson 17-yard TD run');
+});

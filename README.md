@@ -2,6 +2,8 @@
 
 **A free, open-source API that tells you what just happened in an NFL game and gives you the video of that exact play.**
 
+**Site: [svvayyy.github.io/instant-replay](https://svvayyy.github.io/instant-replay/)**, with this week's big plays and their clips, refreshed during games.
+
 Ask it for the big plays (touchdowns, long runs and catches, turnovers, whatever you pick) and you get a plain-English description, yards, quarter and clock, the players involved, and links to the official NFL or team clip of that play. It works for apps (HTTP/JSON), for AI agents (built-in [MCP](https://modelcontextprotocol.io) server), and from your terminal.
 
 ```
@@ -208,8 +210,10 @@ npm test                 # offline tests with recorded-style fixtures
 node scripts/smoke.js    # live run against today's real games: every match + every unmatched clip
 ```
 
+The site lives in `site/` and is plain HTML, CSS and JS. GitHub Pages serves it through `.github/workflows/pages.yml`, which also runs `scripts/site-data.js` about every 20 minutes during games to refresh `site/data/latest.json`. After changing `site-src/` or `third_party/`, run `sh scripts/build-site.sh` to rebuild the background bundle (needs `npx`, nothing to install).
+
 Ideas welcome: NFL.com game-center clips (they also carry play ids, but scraping nfl.com is against its terms, so it isn't used), college football (ESPN has the same API shape), more clip sources, webhooks for "a big play just happened", better nickname handling ("Tater" = Carnell Tate).
 
 ## License
 
-MIT
+MIT. The site's background uses the [gradients.sh](https://gradients.sh) engine (MIT, in `third_party/gradients-sh`), and its headings use Barlow Condensed (SIL Open Font License, in `site/fonts`).
