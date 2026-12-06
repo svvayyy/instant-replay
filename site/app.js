@@ -138,7 +138,7 @@ function scorebug(play) {
 function card(play) {
   const media = mediaFor(play);
   if (!media) return null;
-  const best = play.clips.find((c) => c.exact) || media.clip;
+  const best = media.clip; // the label describes the clip that's shown
   const m = matchLabel(best);
 
   const cats = (play.categories || []).filter((c) => CATEGORY_LABEL[c]).slice(0, 2);
@@ -154,16 +154,19 @@ function card(play) {
     const name = channelName(clip);
     if (!href || seen.has(name)) continue; // one link per channel is plenty
     seen.add(name);
-    foot.append(el('a', { href, target: '_blank', rel: 'noopener noreferrer', title: clip.title, text: `${name} ↗` }));
+    foot.append(el('a', { href, target: '_blank', rel: 'noopener noreferrer', title: clip.title, 'aria-label': `${name} clip: ${play.description} (opens in a new tab)`, text: `${name} ↗` }));
   }
 
   return el('article', { class: 'play' }, media.node,
     el('div', { class: 'play-body' }, metaRow, el('p', { class: 'play-desc', text: play.description }), foot));
 }
 
+const live = (c) => !c.expiresAt || Date.parse(c.expiresAt) > Date.now();
+
 function visiblePlays() {
   const { data, filter, team, sort } = state;
-  let plays = data.plays.filter((p) => p.clips?.length);
+  // ESPN removes game clips after about 48 hours; hide them as soon as they expire.
+  let plays = data.plays.map((p) => ({ ...p, clips: (p.clips || []).filter(live) })).filter((p) => p.clips.length);
   if (filter !== 'all') plays = plays.filter((p) => p.categories?.includes(filter));
   if (team) plays = plays.filter((p) => p.offense === team || p.defense === team);
   const time = (p) => Date.parse(p.wallclock) || 0;

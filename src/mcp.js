@@ -22,7 +22,7 @@ export const TOOLS = [
   {
     name: 'get_highlights',
     description:
-      'Big plays from NFL games (touchdowns, long runs/catches, turnovers, etc.) with official YouTube clips of that exact play when one exists. Each play has a plain-English description, yards, quarter/clock, players and clips with a confidence score. Live games update every ~20 seconds; clips usually appear 2-15 minutes after a play.',
+      'Big plays from NFL games (touchdowns, long runs/catches, turnovers, etc.) with official clips of that exact play (ESPN, and the NFL and team YouTube channels) when one exists. Each play has a plain-English description, yards, quarter/clock, players and clips with a confidence score. Live games update every ~20 seconds; clips usually appear 2-15 minutes after a play.',
     inputSchema: {
       type: 'object',
       properties: {

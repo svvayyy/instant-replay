@@ -19,9 +19,10 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg?v=7e1955796b" type="image/svg+xml">
   <link rel="preload" href="fonts/barlow-condensed-800i.woff2?v=73f94496e8" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=25a15ef351">
+  <link rel="stylesheet" href="styles.css?v=a8d8734b3e">
 </head>
 <body>
+  <a class="skip" href="#plays">Skip to this week’s plays</a>
   <header class="hero">
     <canvas class="burst" id="burst" aria-hidden="true"></canvas>
     <div class="hero-fade" aria-hidden="true"></div>
@@ -153,17 +154,17 @@
           <h3>Apps</h3>
           <p>Run the HTTP API, then ask it for JSON. CORS is on, so a web page can call it directly.</p>
           <div class="code"><code>npx github:svvayyy/instant-replay serve</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
-          <div class="code"><code>curl "localhost:8787/v1/highlights?team=KC&amp;types=td"</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
+          <div class="code"><code>curl "localhost:8787/v1/highlights?week=13&amp;team=KC&amp;types=td"</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
           <p class="small">Also works as a library: <code>import { createReplay } from 'instant-replay'</code>.</p>
         </article>
         <article class="card">
           <h3>Terminal</h3>
           <p>Look up today’s big plays, or find one play from a description.</p>
           <div class="code"><code>npx github:svvayyy/instant-replay --types td,turnover</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
-          <div class="code"><code>npx github:svvayyy/instant-replay find "Tykee Smith interception"</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
+          <div class="code"><code>npx github:svvayyy/instant-replay find "Tykee Smith interception" --week 13</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
         </article>
       </div>
-      <p class="note">Pick the plays you want: touchdowns, long runs and catches (you set the yards), turnovers, sacks, 50+ yard field goals, big returns, safeties, blocked kicks or 4th-down conversions. The <a href="https://github.com/svvayyy/instant-replay#readme">README</a> has every option.</p>
+      <p class="note">Results cover today’s games unless you pass a <code>date</code> or <code>week</code>. Pick the plays you want: touchdowns, long runs and catches (you set the yards), turnovers, sacks, 50+ yard field goals, big returns, safeties, blocked kicks or 4th-down conversions. The <a href="https://github.com/svvayyy/instant-replay#readme">README</a> has every option.</p>
     </section>
 
     <section class="steps" id="matching" aria-labelledby="steps-title">
@@ -209,6 +210,6 @@
   </footer>
 
   <script type="module" src="background.js?v=a805e60e86"></script>
-  <script type="module" src="app.js?v=2e0b7c80b1"></script>
+  <script type="module" src="app.js?v=582d6e3f20"></script>
 </body>
 </html>

@@ -85,3 +85,13 @@ test('a clip published before the play cannot match it', () => {
   const r = matchClips({ games, plays: plays.filter(isNotable), clips: [clip] });
   assert.equal(r.assignments.size, 0);
 });
+
+test('uppercase possessives and late reaction clips', () => {
+  assert.ok(analyzeText('MAX KLARE’S FIRST NFL CATCH IS A TOUCHDOWN').padded.includes(' klare '));
+  assert.ok(analyzeText('Max Klare reacts to his first NFL touchdown 🎙️').kw.compilation);
+  const { games, plays } = setup();
+  const clip = { ...parseRss(nflFeed())[0], publishedAt: '2026-12-06T22:30:00.000Z' };
+  const r = matchClips({ games, plays: plays.filter(isNotable), clips: [clip] });
+  const a = [...r.assignments.values()][0];
+  assert.ok(a && a.confidence <= 0.7, 'clips posted hours later are capped');
+});

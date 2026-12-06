@@ -5,7 +5,7 @@ const SUFFIX_RE = /\s+(?:jr|sr|ii|iii|iv|v)$/;
 /** Lowercase ASCII words separated by single spaces. "Ja'Marr Chase's 66-YARD TD!" -> "jamarr chase 66 yard td" */
 export function normalize(input) {
   return String(input ?? '')
-    .replace(/(\w)['’]s\b/g, '$1') // possessives: Chase's -> Chase
+    .replace(/(\w)['’]s\b/gi, '$1') // possessives: Chase's -> Chase
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '') // accents
     .toLowerCase()

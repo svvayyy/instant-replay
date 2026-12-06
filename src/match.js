@@ -24,7 +24,7 @@ const KEYWORDS = {
   score: ['on the board', 'take the lead', 'takes the lead', 'retake the lead', 'retakes the lead', 'ties it', 'tie it', 'ties the game', 'answer', 'answers', 'respond', 'responds', 'strike', 'strikes', 'strike first', 'score', 'scores'],
   pass: ['pass', 'throw', 'throws', 'threw', 'dime', 'dimes', 'catch', 'catches', 'grab', 'snag', 'snags', 'connects', 'finds', 'hookup', 'hook up', 'toss', 'deep ball', 'bomb', 'airs it out', 'one handed', 'reception'],
   rush: ['run', 'runs', 'rush', 'rushes', 'rushing', 'scamper', 'scampers', 'scramble', 'scrambles', 'keeps it', 'carries', 'rumbles', 'trudges', 'burst', 'bursts', 'breaks free', 'sneak', 'tush push'],
-  compilation: ['highlights', 'top plays', 'best plays', 'every touchdown', 'every td', 'all touchdowns', 'full game', 'game recap', 'condensed game', 'mic d up', 'micd up', 'press conference', 'postgame', 'pregame', 'preview', 'all 22'],
+  compilation: ['highlights', 'top plays', 'best plays', 'every touchdown', 'every td', 'all touchdowns', 'full game', 'game recap', 'condensed game', 'mic d up', 'micd up', 'press conference', 'postgame', 'pregame', 'preview', 'all 22', 'reacts', 'reaction', 'reacting', 'interview', 'sits down', 'locker room', 'breaks down', 'film session'],
 };
 
 // Last names that are also everyday words. On their own they're weak evidence.
@@ -49,6 +49,7 @@ export function analyzeText(title, description = '', channelId = null) {
   // Teams tag single plays with #highlights, so only the title decides "compilation".
   kw.compilation = hasAny(` ${normalize(title)} `, KEYWORDS.compilation);
   if (/🏠|🏡/u.test(title)) kw.td = true;
+  if (/🎙|🎤/u.test(title)) kw.compilation = true; // mic'd up, interviews
   if (/game highlights|highlights \|/i.test(title)) kw.gameHighlights = true;
   const yards = [...norm.matchAll(/\b(\d{1,3}) ?(?:yard|yards|yd|yds)\b/g)].map((m) => Number(m[1]));
   const channelTeam = channelId ? teamForChannel(channelId) : null;
@@ -205,6 +206,11 @@ export function scoreFeatures(a, play, game, { publishedAt = null, useTime = tru
       if (delayMin < -3) return { score: 0, reasons: ['published before the play'] };
       s += 0.15 * Math.exp(-Math.max(delayMin, 0) / 30);
       if (delayMin > 24 * 60) s -= 0.1;
+      // Single-play cuts go up within minutes. Hours later it's usually a recap or reaction.
+      if (delayMin > 120) {
+        s = Math.min(s, 0.7);
+        reasons.push('posted hours after the play');
+      }
     }
   }
 
