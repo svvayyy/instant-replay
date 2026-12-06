@@ -42,7 +42,7 @@ const analyzed = new WeakMap();
 export function analyzeText(title, description = '', channelId = null) {
   const hashtags = [...String(description).matchAll(/#([\p{L}\p{N}_]+)/gu)].map((m) => m[1]);
   const text = `${title} ${hashtags.map((h) => `#${h}`).join(' ')}`;
-  const norm = normalize(text);
+  const norm = normalize(text.replace(/(\d),(\d{3})\b/g, '$1$2'));
   const padded = ` ${norm} `;
   const kw = {};
   for (const [k, list] of Object.entries(KEYWORDS)) kw[k] = hasAny(padded, list);
@@ -333,15 +333,15 @@ export function matchClips({ games, plays, clips, allPlays = plays, floor = 0.35
     if (latestScoreId && !ranked.namesPlayer) ranked = rank(latestScoreId);
     const { best, second } = ranked;
 
-    if (!best || best.score < floor) {
-      unmatched.push(clip);
-      continue;
-    }
-    let confidence = best.score;
-    const reasons = [...best.reasons];
-    if (second && best.raw - second.raw < 0.08) {
+    let confidence = best ? best.score : 0;
+    const reasons = best ? [...best.reasons] : [];
+    if (best && second && best.raw - second.raw < 0.08) {
       confidence = Math.max(0, confidence - 0.15);
       reasons.push(`ambiguous with another play (${second.play.description})`);
+    }
+    if (!best || confidence < floor) {
+      unmatched.push(clip);
+      continue;
     }
     confidence = round(confidence, 2);
     add(best.play, { clip, confidence, label: confidenceLabel(confidence), reasons, strength: best.raw });

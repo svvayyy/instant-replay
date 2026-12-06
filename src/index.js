@@ -83,8 +83,19 @@ export function createReplay({
 } = {}) {
   const slates = new Map();
 
+  function weekQuery(week, season) {
+    const w = Number(week);
+    if (!Number.isInteger(w) || w < 1 || w > 18) throw badRequest(`Invalid week "${week}" (regular season weeks 1-18)`);
+    let s = null;
+    if (season != null && season !== '') {
+      s = Number(season);
+      if (!Number.isInteger(s) || s < 2002 || s > now().getFullYear() + 1) throw badRequest(`Invalid season "${season}"`);
+    }
+    return { week: w, season: s };
+  }
+
   async function listGames({ date, week, season } = {}) {
-    if (week != null) return fetchScoreboard(http, { week: num(week, null, { min: 1, max: 25, name: 'week' }), season });
+    if (week != null && week !== '') return fetchScoreboard(http, weekQuery(week, season));
     return fetchScoreboard(http, { date: normalizeDate(date, now()) });
   }
 
@@ -114,7 +125,10 @@ export function createReplay({
       }
       // The RSS feed only has the newest 15 uploads. If that doesn't reach back to
       // the first kickoff, page through the uploads playlist (needs a free API key).
-      if (youtubeApiKey && !(oldest <= since)) {
+      // Only for recent games: older uploads are past what 10 pages reach anyway, and
+      // this keeps arbitrary historical requests from burning the key's daily quota.
+      const recent = now().getTime() - since < 10 * 24 * HOUR;
+      if (youtubeApiKey && recent && !(oldest <= since)) {
         try {
           const clips = await fetchChannelUploadsApi(http, ch.id, youtubeApiKey, { since: new Date(since), maxPages: ch.maxPages });
           sources.push({ source: 'youtube-api', channel: ch.name, ok: true, clips: clips.length, new: store.upsert(clips) });
@@ -138,8 +152,9 @@ export function createReplay({
       return { key: `date:${day}`, label: { date: day }, games };
     }
     if (week != null && week !== '') {
-      const games = await listGames({ week, season });
-      return { key: `week:${season ?? ''}:${week}`, label: { week: Number(week), season: season ?? null }, games };
+      const q = weekQuery(week, season);
+      const games = await fetchScoreboard(http, q);
+      return { key: `week:${q.season ?? ''}:${q.week}`, label: { week: q.week, season: q.season }, games };
     }
     const day = normalizeDate(date, now());
     return { key: `date:${day}`, label: { date: day }, games: await listGames({ date: day }) };
@@ -174,7 +189,10 @@ export function createReplay({
     })();
 
     const live = games.some((g) => g.state === 'in');
-    slates.set(key, { promise, expires: Date.now() + (live ? 20_000 : 120_000) });
+    const t = Date.now();
+    for (const [k, v] of slates) if (v.expires <= t) slates.delete(k); // evict expired
+    while (slates.size >= 50) slates.delete(slates.keys().next().value); // and cap
+    slates.set(key, { promise, expires: t + (live ? 20_000 : 120_000) });
     promise.catch(() => slates.delete(key));
     return promise;
   }
@@ -281,7 +299,7 @@ export function createReplay({
     const play = slate.plays.find((p) => p.id === id);
     if (!play) throw notFound(`Play ${id} not found`);
     const categories = categoriesFor(play, ['all'], { minYards: 20 });
-    return { play: playOut(play, slate, { categories, minConfidence: 0 }), game: gameOut(slate.games.find((g) => g.id === play.gameId), slate) };
+    return { play: playOut(play, slate, { categories, minConfidence: 0.35 }), game: gameOut(slate.games.find((g) => g.id === play.gameId), slate) };
   }
 
   async function findPlays({ query, limit, minConfidence, ...rest } = {}) {
@@ -290,6 +308,8 @@ export function createReplay({
     const minConf = num(minConfidence, 0.5, { min: 0, max: 1, name: 'minConfidence' });
     const slate = await getSlate(rest);
     const team = rest.team ? canonicalAbbr(rest.team) : null;
+    if (rest.team && !team) throw badRequest(`Unknown team "${rest.team}". Use an abbreviation like CLE, KC, SF.`);
+    if (String(query).length > 200) throw badRequest('query is too long (200 characters max)');
     const games = team ? slate.games.filter((g) => g.home.abbr === team || g.away.abbr === team) : slate.games;
     const ids = new Set(games.map((g) => g.id));
     const ranked = searchPlays(String(query), slate.plays.filter((p) => ids.has(p.gameId) && isNotable(p)), games).slice(0, max);
@@ -324,7 +344,7 @@ export function createReplay({
 
   async function games(opts = {}) {
     const list = await listGames(opts);
-    return { ...(opts.week != null ? { week: Number(opts.week) } : { date: normalizeDate(opts.date, now()) }), games: list };
+    return { ...(opts.week != null && opts.week !== '' ? weekQuery(opts.week, opts.season) : { date: normalizeDate(opts.date, now()) }), games: list };
   }
 
   /**

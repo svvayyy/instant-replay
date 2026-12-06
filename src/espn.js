@@ -33,6 +33,14 @@ export function normalizeDate(input, now = new Date()) {
     err.status = 400;
     throw err;
   }
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  const thisYear = now.getUTCFullYear();
+  if (dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d || y < 2002 || y > thisYear + 1) {
+    const err = new Error(`Invalid date "${input}". Use a real date between 2002 and ${thisYear + 1}.`);
+    err.status = 400;
+    throw err;
+  }
   return `${m[1]}${m[2]}${m[3]}`;
 }
 
@@ -93,7 +101,7 @@ export function gameFromSummary(summary, gameId) {
 export async function fetchScoreboard(http, { date, week, season, seasonType = 2 } = {}) {
   let query;
   if (week != null) {
-    const yr = season ?? new Date().getFullYear() - (new Date().getMonth() < 2 ? 1 : 0);
+    const yr = season ?? new Date().getFullYear() - (new Date().getMonth() < 6 ? 1 : 0);
     query = `dates=${encodeURIComponent(yr)}&seasontype=${encodeURIComponent(seasonType)}&week=${encodeURIComponent(week)}`;
   } else {
     query = `dates=${normalizeDate(date)}`;

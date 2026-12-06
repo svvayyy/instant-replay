@@ -71,3 +71,31 @@ test('rate limit per IP', async () => {
   assert.equal(last.status, 429);
   assert.equal(last.headers.get('retry-after'), '60');
 });
+
+test('a malformed request line gets a 400 instead of crashing the server', async () => {
+  const net = await import('node:net');
+  const { port } = server.address();
+  const reply = await new Promise((resolve, reject) => {
+    const sock = net.connect(port, '127.0.0.1', () => sock.write('GET http://[ HTTP/1.1\r\nHost: x\r\n\r\n'));
+    let buf = '';
+    sock.on('data', (d) => (buf += d));
+    sock.on('end', () => resolve(buf));
+    sock.on('close', () => resolve(buf));
+    sock.on('error', reject);
+    setTimeout(() => { sock.destroy(); resolve(buf); }, 1000);
+  });
+  assert.match(reply, /^HTTP\/1\.1 400/);
+  const up = await fetch(`${base}/v1`).catch(() => null);
+  assert.ok(up, 'server still accepting connections');
+});
+
+test('X-Forwarded-For is ignored unless TRUST_PROXY is set', async () => {
+  const replay = createReplay({ http: fakeHttp(), store: createClipStore({ file: null }), youtubeApiKey: null, log: () => {}, now: () => NOW });
+  const s = createServer(replay, { rateLimitPerMinute: 2 });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${s.address().port}/health`;
+  const codes = [];
+  for (let i = 0; i < 4; i++) codes.push((await fetch(url, { headers: { 'x-forwarded-for': `10.0.0.${i}` } })).status);
+  await new Promise((r) => s.close(r));
+  assert.deepEqual(codes, [200, 200, 429, 429]);
+});

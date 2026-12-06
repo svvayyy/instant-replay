@@ -83,8 +83,8 @@ export async function fetchChannelUploadsApi(http, channelId, apiKey, { since, m
   const clips = [];
   let pageToken = '';
   for (let page = 0; page < maxPages; page++) {
-    const url = `${API}?part=snippet,contentDetails&maxResults=50&playlistId=${playlistId}${pageToken ? `&pageToken=${pageToken}` : ''}&key=${encodeURIComponent(apiKey)}`;
-    const data = await http.json(url, { ttlMs: 300_000 });
+    const url = `${API}?part=snippet,contentDetails&maxResults=50&playlistId=${playlistId}${pageToken ? `&pageToken=${pageToken}` : ''}`;
+    const data = await http.json(url, { ttlMs: 300_000, headers: { 'x-goog-api-key': apiKey } });
     let reachedOld = false;
     for (const item of data.items || []) {
       const sn = item.snippet || {};

@@ -116,7 +116,9 @@ export function runMcpServer({ replay, input = process.stdin, output = process.s
   const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
   const fail = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } });
 
-  async function handle(msg) {
+  async function handle(msg, out = send) {
+    const reply = (id, result) => out({ jsonrpc: '2.0', id, result });
+    const fail = (id, code, message) => out({ jsonrpc: '2.0', id, error: { code, message } });
     if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
       if (msg && msg.id !== undefined && msg.method === undefined) return; // a response to us; ignore
       return fail(msg?.id ?? null, -32600, 'Invalid Request');
@@ -143,8 +145,14 @@ export function runMcpServer({ replay, input = process.stdin, output = process.s
           result = { tools: TOOLS };
           break;
         case 'tools/call': {
+          const args = params?.arguments ?? {};
+          if (typeof args !== 'object' || Array.isArray(args)) {
+            const err = new Error('Invalid params: arguments must be an object');
+            err.code = -32602;
+            throw err;
+          }
           try {
-            result = await callTool(replay, params?.name, params?.arguments || {});
+            result = await callTool(replay, params?.name, args);
           } catch (err) {
             if (err.code === -32602) throw err;
             result = { content: [{ type: 'text', text: `Error: ${err.message}` }], isError: true };
@@ -172,11 +180,19 @@ export function runMcpServer({ replay, input = process.stdin, output = process.s
     } catch {
       return fail(null, -32700, 'Parse error');
     }
-    const batch = Array.isArray(msg) ? msg : [msg];
-    for (const m of batch) {
-      const p = handle(m).finally(() => pending.delete(p));
-      pending.add(p);
+    let p;
+    if (Array.isArray(msg)) {
+      if (!msg.length) return fail(null, -32600, 'Invalid Request');
+      // JSON-RPC batch (older MCP versions): one array reply, notifications omitted.
+      const replies = [];
+      p = Promise.all(msg.map((m) => handle(m, (r) => replies.push(r)))).then(() => {
+        if (replies.length) output.write(`${JSON.stringify(replies)}\n`);
+      });
+    } else {
+      p = handle(msg);
     }
+    p = p.finally(() => pending.delete(p));
+    pending.add(p);
   });
   return new Promise((resolve) => rl.on('close', async () => {
     await Promise.allSettled([...pending]);

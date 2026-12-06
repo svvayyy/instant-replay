@@ -24,7 +24,7 @@ export function createClipStore({ file = defaultStorePath(), keepDays = 45, log 
   if (file) {
     try {
       const data = JSON.parse(readFileSync(file, 'utf8'));
-      for (const c of data.clips || []) clips.set(c.id, c);
+      for (const c of data.clips || []) if (c && typeof c.id === 'string') clips.set(c.id, c);
     } catch (err) {
       if (err.code !== 'ENOENT') log(`clip store: could not read ${file}: ${err.message}`);
     }
@@ -57,14 +57,17 @@ export function createClipStore({ file = defaultStorePath(), keepDays = 45, log 
     /** Add or refresh clips. Returns how many were new. */
     upsert(list) {
       let added = 0;
+      let changed = false;
       const now = new Date().toISOString();
       for (const c of list) {
         if (!c?.id) continue;
         const prev = clips.get(c.id);
         if (!prev) added++;
-        clips.set(c.id, { ...prev, ...c, firstSeenAt: prev?.firstSeenAt ?? now });
+        const next = { ...prev, ...c, firstSeenAt: prev?.firstSeenAt ?? now };
+        if (!prev || prev.title !== next.title || prev.publishedAt !== next.publishedAt || prev.expiresAt !== next.expiresAt) changed = true;
+        clips.set(c.id, next);
       }
-      if (list.length) {
+      if (changed) {
         dirty = true;
         if (file && !timer) {
           timer = setTimeout(save, 1500);

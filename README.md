@@ -25,7 +25,10 @@ No API keys, no accounts, no dependencies. Node 22+.
 
 ## Why
 
-Play-by-play data is easy to get. Video of a specific play isn't: you have to go hunting through a dozen YouTube channels. This does the matching for you: each play's players, yardage, play type, teams and timing get matched against official clip titles, and every match comes with a confidence score and the reasons behind it.
+Play-by-play data is easy to get. Video of a specific play isn't: you have to go hunting through a dozen YouTube channels. This does the matching for you, using two kinds of sources:
+
+- **ESPN's clips feed**: these clips name the exact ESPN play they show, so they're attached with no guessing (`"exact": true`). They link to espn.com and expire about 48 hours after they're posted.
+- **Official YouTube channels** (the NFL plus all 32 teams): each play's players, yardage, play type, teams and timing are matched against clip titles. Every match comes with a confidence score and the reasons behind it. These clips can be embedded and stay up.
 
 ## Quick start
 
@@ -149,6 +152,7 @@ curl 'http://127.0.0.1:8787/v1/highlights?team=CLE&types=td'
 
 ## How the matching works
 
+0. **ESPN clips with a play id go straight to that play** (confidence 1, `exact: true`). Everything below is for YouTube clips, whose titles have no ids.
 1. **Plays** come from ESPN's play-by-play. Each one is parsed into who did what ("S.Sanders pass short middle to K.Concepcion for 66 yards, TOUCHDOWN" → passer, receiver, 66 yards, TD), with names expanded from the box score and the time the play happened.
 2. **Clips** come from the official NFL channel and the official channels of the teams playing (32 verified channel IDs in [`src/teams.js`](src/teams.js)).
 3. **Every clip is scored against every big play** using:
@@ -168,6 +172,7 @@ Clips that aren't plays (warmups, cleats, tunnel walks) simply don't match anyth
 - **Clip history.** Without a key, YouTube's RSS feeds only show each channel's **15 newest uploads**. That's plenty for live games. A running server (`serve`) polls every 2 minutes during games and keeps what it sees in `~/.cache/instant-replay/clips.json`, so it builds up its own history. For older games, set a free [YouTube Data API key](https://developers.google.com/youtube/v3/getting-started) as `YOUTUBE_API_KEY`. It's only used when the RSS feed doesn't reach back far enough, at 1 quota unit per 50 videos.
 - **Not every play gets a clip.** Official channels post touchdowns, turnovers and wild plays, not every 22-yard catch. Plays without a clip have `clips: []`.
 - **Unofficial data.** ESPN's site API is public but undocumented and could change. This project isn't affiliated with the NFL, ESPN, YouTube or any team.
+- **ESPN clips are links, not embeds,** and ESPN removes game clips after about 48 hours, so they disappear from results after their `expiresAt`. Use a clip's `embedUrl` (YouTube) when you want a player in your page.
 - **Links only.** instant-replay never downloads or rehosts video. It only links to and embeds clips the NFL and teams posted themselves, so views and ads go to the owners. Please keep it that way if you fork it.
 
 ## Use it as a library
@@ -194,6 +199,7 @@ for (const p of plays) console.log(p.description, p.clips[0]?.url ?? '(no clip y
 | `INSTANT_REPLAY_STORE` | `~/.cache/instant-replay/clips.json` | clip cache file |
 | `PORT` / `HOST` | `8787` / `127.0.0.1` | for `serve`; use `HOST=0.0.0.0` to expose it |
 | `RATE_LIMIT_PER_MINUTE` | `120` | per IP, for public instances (`0` = off) |
+| `TRUST_PROXY` | off | set to `1` behind your own reverse proxy so the rate limit uses `X-Forwarded-For` |
 
 ## Development
 
@@ -202,7 +208,7 @@ npm test                 # offline tests with recorded-style fixtures
 node scripts/smoke.js    # live run against today's real games: every match + every unmatched clip
 ```
 
-Ideas welcome: college football (ESPN has the same API shape), more clip sources, webhooks for "a big play just happened", better nickname handling ("Tater" = Carnell Tate).
+Ideas welcome: NFL.com game-center clips (they also carry play ids, but scraping nfl.com is against its terms, so it isn't used), college football (ESPN has the same API shape), more clip sources, webhooks for "a big play just happened", better nickname handling ("Tater" = Carnell Tate).
 
 ## License
 

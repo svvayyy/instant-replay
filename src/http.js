@@ -15,7 +15,7 @@ export function redactUrl(url) {
   return String(url).replace(/([?&]key=)[^&]+/gi, '$1***');
 }
 
-export function createHttp({ fetchImpl = globalThis.fetch, timeoutMs = 10_000, maxEntries = 500 } = {}) {
+export function createHttp({ fetchImpl = globalThis.fetch, timeoutMs = 10_000, maxEntries = 300 } = {}) {
   const cache = new Map(); // key -> { promise, pending, expires }
 
   function prune() {
@@ -23,6 +23,11 @@ export function createHttp({ fetchImpl = globalThis.fetch, timeoutMs = 10_000, m
     const now = Date.now();
     for (const [key, entry] of cache) {
       if (!entry.pending && entry.expires <= now) cache.delete(key);
+    }
+    // Still too big: drop the oldest finished entries (Map keeps insertion order).
+    for (const [key, entry] of cache) {
+      if (cache.size <= maxEntries) break;
+      if (!entry.pending) cache.delete(key);
     }
   }
 
@@ -41,12 +46,14 @@ export function createHttp({ fetchImpl = globalThis.fetch, timeoutMs = 10_000, m
         if (!res.ok) {
           const err = new Error(`HTTP ${res.status} from ${redactUrl(url)}`);
           err.status = res.status;
+          err.upstream = true;
           throw err;
         }
         return type === 'json' ? await res.json() : await res.text();
       } catch (err) {
         lastError = err;
-        const retryable = !err.status || err.status >= 500 || err.status === 429;
+        err.upstream = true;
+        const retryable = !err.status || err.status >= 500;
         if (!retryable || attempt === 1) break;
         await sleep(500);
       }

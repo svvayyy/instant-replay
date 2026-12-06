@@ -350,7 +350,7 @@ export function parseSummary(summary, game) {
 
 export const CATEGORIES = {
   td: { label: 'Touchdowns (offense, defense, special teams)', test: (p) => p.tags.includes('td') },
-  long: { label: 'Long runs and catches (>= minYards, default 20)', test: (p, o) => (p.kind === 'pass' || p.kind === 'rush') && p.yards >= o.minYards },
+  long: { label: 'Long runs and catches (>= minYards, default 20)', test: (p, o) => (p.kind === 'pass' || p.kind === 'rush') && !p.tags.includes('turnover') && p.yards >= o.minYards },
   turnover: { label: 'Interceptions and lost fumbles', test: (p) => p.tags.includes('turnover') },
   int: { label: 'Interceptions', test: (p) => p.tags.includes('int') },
   fumble: { label: 'Lost fumbles', test: (p) => p.tags.includes('fumble_lost') },

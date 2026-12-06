@@ -68,3 +68,19 @@ test('tool errors are reported in-band; protocol errors as JSON-RPC errors', asy
   assert.equal(byId(msgs, 3).error.code, -32601);
   assert.equal(byId(msgs, null).error.code, -32700);
 });
+
+test('JSON-RPC batches get one array reply; bad arguments are -32602', async () => {
+  const msgs = await session([
+    [
+      { jsonrpc: '2.0', id: 1, method: 'ping' },
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+    ],
+    [],
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_games', arguments: 'str' } },
+  ]);
+  const batch = msgs.find(Array.isArray);
+  assert.deepEqual(batch.map((m) => m.id).sort(), [1, 2]);
+  assert.equal(msgs.find((m) => !Array.isArray(m) && m.id === null).error.code, -32600);
+  assert.equal(byId(msgs.filter((m) => !Array.isArray(m)), 3).error.code, -32602);
+});

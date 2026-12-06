@@ -19,6 +19,7 @@ function rateLimiter(perMinute) {
   setInterval(() => hits.clear(), 60_000).unref();
   return (ip) => {
     if (!perMinute) return true;
+    if (hits.size > 50_000) hits.clear(); // bounded memory
     const n = (hits.get(ip) || 0) + 1;
     hits.set(ip, n);
     return n <= perMinute;
@@ -30,6 +31,8 @@ function send(res, status, body, headers = {}) {
   res.writeHead(status, {
     'content-type': isString ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8',
     'access-control-allow-origin': '*',
+    'x-content-type-options': 'nosniff',
+    ...(isString ? { 'content-security-policy': "default-src 'self'; frame-src https://www.youtube.com; img-src 'self' https:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'" } : {}),
     'access-control-allow-methods': 'GET, OPTIONS',
     'cache-control': status === 200 && !isString ? 'public, max-age=15' : 'no-store',
     ...headers,
@@ -56,17 +59,24 @@ function queryOpts(url) {
   };
 }
 
-export function createServer(replay, { rateLimitPerMinute = Number(process.env.RATE_LIMIT_PER_MINUTE ?? 120), log = () => {} } = {}) {
+export function createServer(replay, { rateLimitPerMinute = Number(process.env.RATE_LIMIT_PER_MINUTE ?? 120), trustProxy = process.env.TRUST_PROXY === '1', log = () => {} } = {}) {
   const allow = rateLimiter(rateLimitPerMinute);
 
-  return createHttpServer(async (req, res) => {
+  const handler = async (req, res) => {
     const started = Date.now();
-    const url = new URL(req.url, 'http://localhost');
+    let url;
+    try {
+      url = new URL(req.url, 'http://localhost');
+    } catch {
+      return send(res, 400, { error: 'Bad request URL' });
+    }
     const path = url.pathname.replace(/\/+$/, '') || '/';
     try {
       if (req.method === 'OPTIONS') return send(res, 204, '');
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Only GET is supported' });
-      const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress || '?';
+      // Only trust X-Forwarded-For behind your own proxy (TRUST_PROXY=1); use the hop the proxy appended.
+      const forwarded = trustProxy ? String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean).at(-1) : null;
+      const ip = forwarded || req.socket.remoteAddress || '?';
       if (!allow(ip)) return send(res, 429, { error: 'Too many requests, slow down (limit per minute per IP).' }, { 'retry-after': '60' });
 
       if (path === '/') return send(res, 200, demoPage());
@@ -93,11 +103,24 @@ export function createServer(replay, { rateLimitPerMinute = Number(process.env.R
       if (play) return send(res, 200, await replay.getPlay(play[1], { gameId: url.searchParams.get('game') ?? undefined }));
       return send(res, 404, { error: `No route ${path}. See /v1 for the list.` });
     } catch (err) {
-      const status = err.status && err.status < 500 ? err.status : 502;
-      if (status >= 500) log(`${req.method} ${req.url} failed: ${err.stack || err.message}`);
-      return send(res, status, { error: err.message });
+      if (err.upstream) {
+        // Upstream trouble is ours to report, not the caller's fault (except "no such game").
+        const status = err.status === 404 ? 404 : 502;
+        return send(res, status, { error: status === 404 ? 'Not found upstream' : 'Upstream data source failed, try again shortly' });
+      }
+      if (err.status && err.status < 500) return send(res, err.status, { error: err.message });
+      log(`${req.method} ${req.url} failed: ${err.stack || err.message}`);
+      return send(res, 500, { error: 'Internal error' });
     } finally {
       log(`${req.method} ${url.pathname}${url.search} ${res.statusCode} ${Date.now() - started}ms`);
     }
+  };
+
+  return createHttpServer((req, res) => {
+    handler(req, res).catch((err) => {
+      log(`unhandled: ${err.stack || err.message}`);
+      if (!res.headersSent) send(res, 500, { error: 'Internal error' });
+      else res.destroy();
+    });
   });
 }
