@@ -51,6 +51,22 @@ function youtubeId(clip) {
 }
 
 const time = (p) => Date.parse(p.wallclock) || 0;
+
+/** Team logo from ESPN's CDN; the "dark" set is drawn for dark backgrounds. */
+function teamLogo(abbr, { dark = false, cls = 'logo' } = {}) {
+  if (!/^[A-Z]{2,3}$/.test(abbr || '')) return null;
+  const img = el('img', { class: cls, src: `https://a.espncdn.com/i/teamlogos/nfl/${dark ? '500-dark' : '500'}/${abbr.toLowerCase()}.png`, alt: '', loading: 'lazy', decoding: 'async', width: '40', height: '40' });
+  img.addEventListener('error', () => img.remove(), { once: true });
+  return img;
+}
+
+/** Cut-out player photo (transparent PNG) from ESPN's CDN. */
+function headshot(star) {
+  if (!star || !/^\d{3,10}$/.test(star.id || '')) return null;
+  const img = el('img', { class: 'bug-player', src: `https://a.espncdn.com/i/headshots/nfl/players/full/${star.id}.png`, alt: '', loading: 'lazy', decoding: 'async' });
+  img.addEventListener('error', () => img.remove(), { once: true });
+  return img;
+}
 const liveClip = (c) => !c.expiresAt || Date.parse(c.expiresAt) > Date.now();
 
 function ago(iso) {
@@ -133,7 +149,7 @@ function scorebug(play) {
 
 /** A 16:9 thumbnail (no letterbox bars), falling back to the small one if the big one is missing. */
 function thumbnail(id) {
-  const img = el('img', { src: `https://i.ytimg.com/vi/${id}/hq720.jpg`, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'strict-origin-when-cross-origin' });
+  const img = el('img', { class: 'thumb', src: `https://i.ytimg.com/vi/${id}/hq720.jpg`, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'strict-origin-when-cross-origin' });
   img.addEventListener('error', () => { img.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`; }, { once: true });
   return img;
 }
@@ -175,8 +191,9 @@ function mediaFor(play) {
   if (espn) {
     const { team, head, sub } = scorebug(play);
     const link = el('a', { class: 'media bug', href: safeUrl(espn.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Watch on ESPN: ${play.description} (opens in a new tab)` },
+      headshot(play.star),
       el('span', { class: 'bug-top' },
-        team ? el('span', { class: 'bug-team', text: team }) : el('span'),
+        team ? el('span', { class: 'bug-team' }, teamLogo(team, { dark: true, cls: 'bug-logo' }), el('span', { text: team })) : el('span'),
         el('span', { class: 'bug-src', text: 'ESPN clip' })),
       el('span', { class: 'bug-main' },
         el('span', { class: 'bug-head', text: head }),
@@ -265,7 +282,7 @@ function dropdown({ label, getOptions, value, onChange }) {
 
   function sync() {
     const selected = items.find((x) => x.value === current) || items[0];
-    valueEl.textContent = selected ? selected.label : '';
+    valueEl.replaceChildren(...[selected?.logo ? teamLogo(selected.logo, { cls: 'dd-logo' }) : null, selected ? selected.label : ''].filter(Boolean));
     for (const x of items) x.li.setAttribute('aria-selected', String(x.value === current));
   }
 
@@ -273,6 +290,7 @@ function dropdown({ label, getOptions, value, onChange }) {
     items = opts.map((o, i) => {
       const li = el('li', { class: o.count === 0 ? 'dd-opt none' : 'dd-opt', role: 'option', id: `${id}-o${i}`, 'aria-selected': 'false' },
         el('span', { class: 'dd-check', 'aria-hidden': 'true' }),
+        o.logo ? teamLogo(o.logo, { cls: 'dd-logo' }) : null,
         el('span', { class: 'dd-opt-label', text: o.label }),
         o.count != null ? el('span', { class: 'dd-count', text: String(o.count) }) : null);
       li.addEventListener('click', () => {
@@ -396,7 +414,7 @@ function setupControls(data) {
     .filter((o) => o.value === 'all' || o.value === state.filter || state.plays.some((p) => p.categories?.includes(o.value)));
   const teamOptions = () => [
     { value: '', label: 'All teams', count: matches({ team: '' }) },
-    ...teams.map((t) => ({ value: t.abbr, label: t.name, count: matches({ team: t.abbr }) })),
+    ...teams.map((t) => ({ value: t.abbr, label: t.name, logo: t.abbr, count: matches({ team: t.abbr }) })),
   ];
 
   const update = (key) => (value) => {

@@ -441,6 +441,9 @@ code { font-family: var(--mono); font-size: 0.9em; }
   transform: rotate(45deg);
 }
 .dd-opt-label { flex: 1; white-space: nowrap; }
+.dd-logo { flex: none; width: 22px; height: 22px; object-fit: contain; }
+.dd-value { display: inline-flex; align-items: center; gap: 7px; }
+.dd-value .dd-logo { width: 20px; height: 20px; }
 .dd-opt[aria-selected="true"] .dd-opt-label { font-weight: 650; }
 .dd-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .dd-opt.none { color: var(--muted); }
@@ -488,8 +491,8 @@ code { font-family: var(--mono); font-size: 0.9em; }
   background: var(--night);
   cursor: pointer;
 }
-.media img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.35s; }
-.media:hover img { transform: scale(1.03); }
+.media .thumb { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.35s; }
+.media:hover .thumb { transform: scale(1.03); }
 .media iframe { width: 100%; height: 100%; border: 0; display: block; }
 .media:focus-visible { outline-offset: -4px; outline-color: #fff; border-radius: 15px; }
 
@@ -541,7 +544,10 @@ code { font-family: var(--mono); font-size: 0.9em; }
 }
 .bug-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .bug-team {
-  padding: 1px 9px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 9px 0 5px;
   border-radius: 5px;
   font-family: var(--display);
   font-style: italic;
@@ -550,8 +556,26 @@ code { font-family: var(--mono); font-size: 0.9em; }
   letter-spacing: 0.02em;
   background: rgba(255, 255, 255, 0.12);
 }
+.bug-logo { width: 24px; height: 24px; object-fit: contain; margin-top: -1px; }
+.bug-top, .bug-main, .bug-go { position: relative; z-index: 1; }
+/* Cut-out photo of the player who made the play, standing in the bottom-right corner. */
+.bug-player {
+  position: absolute;
+  right: -4%;
+  bottom: 0;
+  height: 86%;
+  width: auto;
+  max-width: 62%;
+  object-fit: contain;
+  object-position: right bottom;
+  filter: drop-shadow(0 10px 24px rgba(1, 7, 20, 0.55));
+  pointer-events: none;
+  transition: transform 0.35s;
+}
+.media.bug:hover .bug-player { transform: scale(1.03); transform-origin: bottom right; }
 .bug-src { font-size: 11.5px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.65); }
 .bug-main { display: flex; flex-direction: column; gap: 2px; }
+.bug-main { max-width: 64%; }
 .bug-head {
   font-family: var(--display);
   font-style: italic;
