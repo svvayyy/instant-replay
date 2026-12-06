@@ -1,8 +1,10 @@
 name: Site
 
 # Deploys site/ to GitHub Pages, with this week's big plays baked into
-# site/data/latest.json. During NFL game windows it re-runs about every 20 minutes
-# (GitHub can delay scheduled runs) and only redeploys when the plays changed.
+# site/data/latest.json. Refreshes are triggered every 5 minutes during games by
+# `gh workflow run pages.yml` (from the maintainer's machine), with the schedule below
+# as a slower backup; GitHub can delay scheduled runs. Refreshes only redeploy when
+# the plays changed.
 
 on:
   push:
@@ -22,6 +24,11 @@ on:
     # Once a day for other odd game days and to drop expired clips.
     - cron: "17 12 * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: Deploy even if the plays didn't change
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -66,11 +73,11 @@ jobs:
           cp site/data/latest.json .site-cache/latest.json
 
       - name: Configure Pages
-        if: github.event_name != 'schedule' || steps.data.outputs.changed == 'true'
+        if: github.event_name == 'push' || inputs.force || steps.data.outputs.changed == 'true'
         uses: actions/configure-pages@v6
 
       - name: Upload site
-        if: github.event_name != 'schedule' || steps.data.outputs.changed == 'true'
+        if: github.event_name == 'push' || inputs.force || steps.data.outputs.changed == 'true'
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
@@ -79,7 +86,7 @@ jobs:
   # the artifact a moment before it is listed (actions/deploy-pages#451).
   deploy:
     needs: build
-    if: github.event_name != 'schedule' || needs.build.outputs.changed == 'true'
+    if: github.event_name == 'push' || inputs.force || needs.build.outputs.changed == 'true'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

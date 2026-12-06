@@ -487,7 +487,7 @@ async function load() {
     const parts = [`Updated ${ago(data.generatedAt)}`];
     const clips = state.plays.reduce((n, p) => n + p.clips.length, 0);
     if (clips) parts.push(`${clips} clips for ${state.plays.length} plays from ${started} game${started === 1 ? '' : 's'}`);
-    meta.textContent = `${parts.join(' · ')}. Refreshes about every 20 minutes while games are on.`;
+    meta.textContent = `${parts.join(' · ')}. Refreshes every few minutes while games are on.`;
     setupControls(data);
     render();
     showLatest();
