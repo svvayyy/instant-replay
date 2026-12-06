@@ -87,7 +87,6 @@ function mediaFor(play) {
         src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1`,
         title: yt.title || play.description,
         allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
-        allowfullscreen: true,
         referrerpolicy: 'strict-origin-when-cross-origin',
       });
       const holder = el('div', { class: 'media' }, frame);
