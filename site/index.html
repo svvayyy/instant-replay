@@ -19,7 +19,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg?v=7e1955796b" type="image/svg+xml">
   <link rel="preload" href="fonts/barlow-condensed-800i.woff2?v=73f94496e8" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=c0ed376896">
+  <link rel="stylesheet" href="styles.css?v=95762cb378">
 </head>
 <body>
   <a class="skip" href="#plays">Skip to this week’s plays</a>
@@ -72,7 +72,8 @@
         </div>
         <div class="controls" id="controls" hidden></div>
       </div>
-      <div class="grid" id="grid" aria-live="polite"></div>
+      <div class="grid" id="grid"></div>
+      <p class="visually-hidden" id="plays-status" role="status"></p>
       <div class="more-wrap"><button type="button" class="button ghost dark" id="more" hidden>Show more plays</button></div>
       <p class="note">Clips are the official uploads from the NFL, all 32 teams and ESPN. Nothing is copied or rehosted.</p>
     </section>
@@ -83,17 +84,17 @@
 
       <div class="use-grid">
         <div class="modes" role="tablist" aria-label="Ways to use Instant Replay" aria-orientation="vertical">
-          <button type="button" class="mode" role="tab" id="tab-agents" aria-selected="true" aria-controls="term-panel" data-mode="agents" data-title="instant-replay — mcp">
-            <span class="mode-name">AI agents</span>
-            <span class="mode-desc">Add the MCP server and ask things like “did the Browns score? Show me the clip.” Works with Claude, Cursor, OpenClaw and anything with an <code>mcpServers</code> config.</span>
+          <button type="button" class="mode" role="tab" id="tab-agents" aria-selected="true" aria-controls="term-panel" data-mode="agents" data-title="instant-replay — mcp" aria-labelledby="name-agents" aria-describedby="desc-agents">
+            <span class="mode-name" id="name-agents">AI agents</span>
+            <span class="mode-desc" id="desc-agents">Add the MCP server and ask things like “did the Browns score? Show me the clip.” Works with Claude, Cursor, OpenClaw and anything with an <code>mcpServers</code> config.</span>
           </button>
-          <button type="button" class="mode" role="tab" id="tab-apps" aria-selected="false" aria-controls="term-panel" tabindex="-1" data-mode="apps" data-title="instant-replay — http api">
-            <span class="mode-name">Apps</span>
-            <span class="mode-desc">Run the HTTP API and fetch JSON. CORS is on, so a web page can call it directly. It also works as a Node library.</span>
+          <button type="button" class="mode" role="tab" id="tab-apps" aria-selected="false" aria-controls="term-panel" tabindex="-1" data-mode="apps" data-title="instant-replay — http api" aria-labelledby="name-apps" aria-describedby="desc-apps">
+            <span class="mode-name" id="name-apps">Apps</span>
+            <span class="mode-desc" id="desc-apps">Run the HTTP API and fetch JSON. CORS is on, so a web page can call it directly. It also works as a Node library.</span>
           </button>
-          <button type="button" class="mode" role="tab" id="tab-cli" aria-selected="false" aria-controls="term-panel" tabindex="-1" data-mode="cli" data-title="instant-replay — cli">
-            <span class="mode-name">Terminal</span>
-            <span class="mode-desc">Look up the big plays for a day, a week or a team, or find one play from a description.</span>
+          <button type="button" class="mode" role="tab" id="tab-cli" aria-selected="false" aria-controls="term-panel" tabindex="-1" data-mode="cli" data-title="instant-replay — cli" aria-labelledby="name-cli" aria-describedby="desc-cli">
+            <span class="mode-name" id="name-cli">Terminal</span>
+            <span class="mode-desc" id="desc-cli">Look up the big plays for a day, a week or a team, or find one play from a description.</span>
           </button>
         </div>
 
@@ -103,7 +104,7 @@
             <span class="term-title" id="term-title">instant-replay — mcp</span>
             <button type="button" class="term-copy" id="term-copy">Copy command</button>
           </div>
-          <div class="term-body" id="term-panel" role="tabpanel" aria-labelledby="tab-agents" tabindex="0">
+          <div class="term-body" id="term-panel" role="tabpanel" aria-labelledby="name-agents" tabindex="0">
 <pre class="term-pre" data-mode="agents" data-copy="claude mcp add instant-replay -- npx -y github:svvayyy/instant-replay mcp"><code><span class="p">$</span> claude mcp add instant-replay -- npx -y github:svvayyy/instant-replay mcp
 
 <span class="c"># Ask your agent about a play. It calls find_play:</span>
@@ -214,6 +215,6 @@
   </footer>
 
   <script type="module" src="background.js?v=a805e60e86"></script>
-  <script type="module" src="app.js?v=797fa5bde9"></script>
+  <script type="module" src="app.js?v=c226c4247d"></script>
 </body>
 </html>

@@ -283,6 +283,7 @@ code { font-family: var(--mono); font-size: 0.9em; }
 
 .latest-text {
   text-align: left;
+  text-shadow: 0 1px 12px rgba(1, 7, 20, 0.8);
   color: rgba(255, 255, 255, 0.92);
   text-decoration: underline;
   text-decoration-color: transparent;
@@ -378,7 +379,7 @@ code { font-family: var(--mono); font-size: 0.9em; }
   transition: background-color 0.15s;
 }
 .dd-btn:hover, .dd.open .dd-btn { background: var(--surface-2); }
-.dd-label { color: var(--quiet); }
+.dd-label { color: var(--muted); }
 .dd-value { font-weight: 650; white-space: nowrap; }
 .dd-chev {
   width: 7px;
@@ -441,8 +442,8 @@ code { font-family: var(--mono); font-size: 0.9em; }
 }
 .dd-opt-label { flex: 1; white-space: nowrap; }
 .dd-opt[aria-selected="true"] .dd-opt-label { font-weight: 650; }
-.dd-count { color: var(--quiet); font-size: 13px; font-variant-numeric: tabular-nums; }
-.dd-opt.none { color: var(--quiet); }
+.dd-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.dd-opt.none { color: var(--muted); }
 
 /* Play cards: a flat card with the clip inset, then the play. */
 .grid {
@@ -463,6 +464,8 @@ code { font-family: var(--mono); font-size: 0.9em; }
 }
 .play:hover { background: var(--surface-2); }
 .play.flash { box-shadow: 0 0 0 2px var(--red); }
+.play:focus { outline: none; }
+.play:focus-visible { box-shadow: 0 0 0 2px var(--red); }
 
 .play-media {
   position: relative;
@@ -510,6 +513,17 @@ code { font-family: var(--mono); font-size: 0.9em; }
   border-style: solid;
   border-width: 11px 0 11px 17px;
   border-color: transparent transparent transparent #fff;
+}
+.media-out {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #fff;
+  background: rgba(1, 7, 20, 0.7);
 }
 .media:hover .play-icon { transform: translate(-50%, -50%) scale(1.08); }
 
@@ -738,6 +752,11 @@ code { font-family: var(--mono); font-size: 0.9em; }
 
 /* ---------- Smaller screens ---------- */
 
+/* Tall portrait tablets: don't leave a big empty sky between the text and the glow. */
+@media (min-width: 641px) and (max-aspect-ratio: 4/5) {
+  .hero { max-height: 920px; }
+}
+
 @media (max-width: 1000px) {
   .grid { grid-template-columns: repeat(2, 1fr); }
   .step-list { grid-template-columns: repeat(2, 1fr); }
@@ -763,7 +782,7 @@ code { font-family: var(--mono); font-size: 0.9em; }
   .wordmark span + span { display: inline-block; }
   .tagline { margin-top: 24px; }
   .latest { flex-direction: column; gap: 8px; font-size: 15px; }
-  .latest-text { text-align: center; }
+  .latest-text { text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .statement, .plays, .use, .steps, .fine, .foot { padding-left: 20px; padding-right: 20px; padding-top: 80px; }
   .statement { padding-top: 40px; }
   .grid, .step-list { grid-template-columns: 1fr; }

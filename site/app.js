@@ -3,7 +3,7 @@
 // dropdowns, and the terminal tabs. Everything from the data file is untrusted text:
 // it is only ever set with textContent, and links are checked before use.
 
-const PAGE = 9;
+const PAGE = 12; // divides evenly into 1, 2 and 3 columns
 const $ = (id) => document.getElementById(id);
 const grid = $('grid');
 const meta = $('plays-meta');
@@ -131,14 +131,23 @@ function scorebug(play) {
   return { team, head, sub };
 }
 
+/** A 16:9 thumbnail (no letterbox bars), falling back to the small one if the big one is missing. */
+function thumbnail(id) {
+  const img = el('img', { src: `https://i.ytimg.com/vi/${id}/hq720.jpg`, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'strict-origin-when-cross-origin' });
+  img.addEventListener('error', () => { img.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`; }, { once: true });
+  return img;
+}
+
+// The NFL's own channel blocks its videos from playing on other sites; team channels allow it.
+const embeddable = (c) => youtubeId(c) && c.channel !== 'NFL';
+
 function mediaFor(play) {
-  // Prefer a YouTube clip: it has a thumbnail and plays right here.
-  const yt = play.clips.find((c) => youtubeId(c));
+  // A team-channel YouTube clip plays right here.
+  const yt = play.clips.find(embeddable);
   if (yt) {
     const id = youtubeId(yt);
-    const thumb = /^https:\/\/i\d?\.ytimg\.com\//.test(yt.thumbnail || '') ? yt.thumbnail : `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
     const button = el('button', { type: 'button', class: 'media', 'aria-label': `Play clip: ${play.description}` },
-      el('img', { src: thumb, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'strict-origin-when-cross-origin' }),
+      thumbnail(id),
       el('span', { class: 'play-icon', 'aria-hidden': 'true' }));
     button.addEventListener('click', () => {
       const frame = el('iframe', {
@@ -151,6 +160,15 @@ function mediaFor(play) {
       frame.focus();
     }, { once: true });
     return { node: button, clip: yt };
+  }
+  // NFL-channel clips: a real thumbnail that opens the clip on YouTube.
+  const nfl = play.clips.find((c) => youtubeId(c) && safeUrl(c.url));
+  if (nfl) {
+    const link = el('a', { class: 'media', href: safeUrl(nfl.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Watch on YouTube: ${play.description} (opens in a new tab)` },
+      thumbnail(youtubeId(nfl)),
+      el('span', { class: 'play-icon', 'aria-hidden': 'true' }),
+      el('span', { class: 'media-out', text: 'YouTube ↗' }));
+    return { node: link, clip: nfl };
   }
   // ESPN clips can't be embedded, so they get a scoreboard-style graphic that links out.
   const espn = play.clips.find((c) => c.source === 'espn' && safeUrl(c.url));
@@ -177,7 +195,7 @@ function card(play) {
   const links = el('span', { class: 'play-links' });
   const seen = new Set();
   for (const clip of play.clips) {
-    if (clip === media.clip && clip.source === 'espn') continue; // the graphic already links there
+    if (clip === media.clip && media.node.tagName === 'A') continue; // the media already links there
     const href = safeUrl(clip.url);
     const name = sourceName(clip);
     if (!href || seen.has(name)) continue;
@@ -186,7 +204,7 @@ function card(play) {
   }
 
   const when = [`Q${play.period} ${play.clock ?? ''}`.trim(), play.game].filter(Boolean).join(' · ');
-  return el('article', { class: 'play', 'data-id': play.id },
+  return el('article', { class: 'play', 'data-id': play.id, tabindex: '-1' },
     el('div', { class: 'play-media' }, media.node),
     el('div', { class: 'play-body' },
       el('h3', { class: 'play-title', text: play.description }),
@@ -209,6 +227,8 @@ function render() {
   const cards = plays.slice(0, state.shown).map(card).filter(Boolean);
   grid.replaceChildren(...(cards.length ? cards : [el('p', { class: 'empty', text: state.plays.length ? 'No clips for these filters yet.' : 'No clips yet this week. They show up a few minutes after each big play.' })]));
   moreButton.hidden = plays.length <= state.shown;
+  const status = $('plays-status');
+  if (status && state.data) status.textContent = `${plays.length} play${plays.length === 1 ? '' : 's'} found`;
 }
 
 // ---------------------------------------------------------------------------
@@ -220,7 +240,12 @@ let openDropdown = null;
 document.addEventListener('pointerdown', (e) => {
   if (openDropdown && !openDropdown.root.contains(e.target)) openDropdown.close(false);
 }, true);
-window.addEventListener('resize', () => openDropdown?.close(false));
+// Phones fire resize when the address bar hides on scroll; only a width change closes menus.
+let lastWidth = window.innerWidth;
+window.addEventListener('resize', () => {
+  if (window.innerWidth !== lastWidth) openDropdown?.close(false);
+  lastWidth = window.innerWidth;
+});
 
 function dropdown({ label, getOptions, value, onChange }) {
   const id = `dd${++dropdownCount}`;
@@ -304,6 +329,8 @@ function dropdown({ label, getOptions, value, onChange }) {
     const now = Date.now();
     typed = now - typedAt > 700 ? ch : typed + ch;
     typedAt = now;
+    // Pressing the same letter again cycles through the options that start with it.
+    if (typed.length > 1 && [...typed].every((c) => c === typed[0])) typed = typed[0];
     const start = typed.length === 1 ? active + 1 : active;
     for (let n = 0; n < items.length; n++) {
       const j = (start + n) % items.length;
@@ -384,8 +411,11 @@ function setupControls(data) {
   controls.hidden = false;
 
   moreButton.addEventListener('click', () => {
+    const from = state.shown;
     state.shown += PAGE;
     render();
+    // Keep keyboard focus on the page: move it to the first new card.
+    grid.querySelectorAll('.play')[from]?.focus();
   });
 }
 
@@ -466,7 +496,7 @@ function selectMode(tab, focus = false) {
     t.tabIndex = on ? 0 : -1;
   }
   for (const pre of outputs) pre.hidden = pre.dataset.mode !== tab.dataset.mode;
-  panel.setAttribute('aria-labelledby', tab.id);
+  panel.setAttribute('aria-labelledby', tab.querySelector('.mode-name').id);
   termTitle.textContent = tab.dataset.title || '';
   if (focus) tab.focus();
 }
