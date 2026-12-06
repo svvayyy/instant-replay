@@ -110,8 +110,8 @@ function compactGame(g) {
     start: g.start,
     state: g.state,
     detail: g.detail,
-    away: { abbr: g.away.abbr, name: g.away.name, score: g.away.score },
-    home: { abbr: g.home.abbr, name: g.home.name, score: g.home.score },
+    away: { abbr: g.away.abbr, name: g.away.name, score: g.away.score, color: g.away.color ?? null },
+    home: { abbr: g.home.abbr, name: g.home.name, score: g.home.score, color: g.home.color ?? null },
   };
 }
 

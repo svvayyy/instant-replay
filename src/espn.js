@@ -52,6 +52,8 @@ function side(competitors, homeAway) {
     abbr: t.abbreviation ?? null,
     name: t.displayName ?? null,
     nickname: t.name ?? t.shortDisplayName ?? null,
+    color: /^[0-9a-f]{6}$/i.test(t.color || '') ? `#${t.color}` : null,
+    altColor: /^[0-9a-f]{6}$/i.test(t.alternateColor || '') ? `#${t.alternateColor}` : null,
     score: c.score != null && c.score !== '' ? Number(c.score) : null,
   };
 }

@@ -157,49 +157,82 @@ function thumbnail(id) {
 // The NFL's own channel blocks its videos from playing on other sites; team channels allow it.
 const embeddable = (c) => youtubeId(c) && c.channel !== 'NFL';
 
+// ---- Team colors: a gradient in the team's color with a jersey-mesh texture (see styles.css).
+
+const teamColor = new Map(); // abbr -> "#rrggbb", filled from the data file
+
+function rgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function mix(a, b, t) {
+  const x = rgb(a), y = rgb(b);
+  return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('')}`;
+}
+function luminance(hex) {
+  const [r, g, b] = rgb(hex).map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Sets the card's gradient colors. Light team colors are deepened so white text stays readable. */
+function paint(node, abbr) {
+  let c = teamColor.get(abbr) || '#013369';
+  if (luminance(c) > 0.18) c = mix(c, '#000000', 0.42);
+  if (luminance(c) < 0.012) c = mix(c, '#ffffff', 0.1); // black teams still get a little sheen
+  node.style.setProperty('--team', c);
+  node.style.setProperty('--team-hi', mix(c, '#ffffff', 0.16));
+  node.style.setProperty('--team-lo', mix(c, '#02060f', 0.72));
+}
+
+/** The graphic every card shows: team color, logo, the player, what happened, and a watch button. */
+function graphic(play, tag, { href, label, button }) {
+  const { head, sub } = scorebug(play);
+  const team = teamOf(play) || '';
+  const node = el(href ? 'a' : 'button', href
+    ? { class: 'media bug', href, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${label}: ${play.description} (opens in a new tab)` }
+    : { class: 'media bug', type: 'button', 'aria-label': `${label}: ${play.description}` },
+    headshot(play.star),
+    el('span', { class: 'bug-top' },
+      team ? el('span', { class: 'bug-team' }, teamLogo(team, { dark: true, cls: 'bug-logo' }), el('span', { text: team })) : el('span'),
+      el('span', { class: 'bug-src', text: tag })),
+    el('span', { class: 'bug-main' },
+      el('span', { class: 'bug-head', text: head }),
+      sub ? el('span', { class: 'bug-sub', text: sub }) : null),
+    el('span', { class: `bug-btn${button.icon ? ' yt' : ''}` }, button.icon ? el('span', { class: 'bug-play', 'aria-hidden': 'true' }) : null, el('span', { text: button.text })));
+  paint(node, team);
+  return node;
+}
+
 function mediaFor(play) {
-  // A team-channel YouTube clip plays right here.
+  // A team-channel YouTube clip plays right here when you tap Watch.
   const yt = play.clips.find(embeddable);
   if (yt) {
     const id = youtubeId(yt);
-    const button = el('button', { type: 'button', class: 'media', 'aria-label': `Play clip: ${play.description}` },
-      thumbnail(id),
-      el('span', { class: 'play-icon', 'aria-hidden': 'true' }));
-    button.addEventListener('click', () => {
+    const node = graphic(play, `${sourceName(yt)} clip`, { label: 'Play clip', button: { icon: true, text: 'Watch' } });
+    node.addEventListener('click', () => {
       const frame = el('iframe', {
         src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1`,
         title: yt.title || play.description,
         allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
         referrerpolicy: 'strict-origin-when-cross-origin',
       });
-      button.replaceWith(el('div', { class: 'media' }, frame));
+      node.replaceWith(el('div', { class: 'media' }, frame));
       frame.focus();
     }, { once: true });
-    return { node: button, clip: yt };
+    return { node, clip: yt };
   }
-  // NFL-channel clips: a real thumbnail that opens the clip on YouTube.
+  // NFL-channel clips can't play on other sites, so Watch opens YouTube.
   const nfl = play.clips.find((c) => youtubeId(c) && safeUrl(c.url));
   if (nfl) {
-    const link = el('a', { class: 'media', href: safeUrl(nfl.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Watch on YouTube: ${play.description} (opens in a new tab)` },
-      thumbnail(youtubeId(nfl)),
-      el('span', { class: 'play-icon', 'aria-hidden': 'true' }),
-      el('span', { class: 'media-out', text: 'YouTube ↗' }));
-    return { node: link, clip: nfl };
+    return { node: graphic(play, 'NFL clip', { href: safeUrl(nfl.url), label: 'Watch on YouTube', button: { icon: true, text: 'Watch on YouTube ↗' } }), clip: nfl };
   }
-  // ESPN clips can't be embedded, so they get a scoreboard-style graphic that links out.
+  // ESPN clips can't be embedded either: Watch opens espn.com.
   const espn = play.clips.find((c) => c.source === 'espn' && safeUrl(c.url));
   if (espn) {
-    const { team, head, sub } = scorebug(play);
-    const link = el('a', { class: 'media bug', href: safeUrl(espn.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Watch on ESPN: ${play.description} (opens in a new tab)` },
-      headshot(play.star),
-      el('span', { class: 'bug-top' },
-        team ? el('span', { class: 'bug-team' }, teamLogo(team, { dark: true, cls: 'bug-logo' }), el('span', { text: team })) : el('span'),
-        el('span', { class: 'bug-src', text: 'ESPN clip' })),
-      el('span', { class: 'bug-main' },
-        el('span', { class: 'bug-head', text: head }),
-        sub ? el('span', { class: 'bug-sub', text: sub }) : null),
-      el('span', { class: 'bug-go', text: 'Watch on ESPN ↗' }));
-    return { node: link, clip: espn };
+    return { node: graphic(play, 'ESPN clip', { href: safeUrl(espn.url), label: 'Watch on ESPN', button: { text: 'Watch on ESPN ↗' } }), clip: espn };
   }
   return null;
 }
@@ -212,7 +245,7 @@ function card(play) {
   const links = el('span', { class: 'play-links' });
   const seen = new Set();
   for (const clip of play.clips) {
-    if (clip === media.clip && media.node.tagName === 'A') continue; // the media already links there
+    if (clip === media.clip && media.node.tagName === 'A') continue; // the graphic already opens it
     const href = safeUrl(clip.url);
     const name = sourceName(clip);
     if (!href || seen.has(name)) continue;
@@ -487,6 +520,7 @@ async function load() {
     const data = await res.json();
     if (!Array.isArray(data.plays) || !Array.isArray(data.games)) throw new Error('bad data');
     state.data = data;
+    for (const g of data.games) for (const t of [g.away, g.home]) if (t?.abbr && /^#[0-9a-f]{6}$/i.test(t.color || '')) teamColor.set(t.abbr, t.color);
     // ESPN removes game clips after about 48 hours, so expired ones are dropped here too.
     state.plays = data.plays.map((p) => ({ ...p, clips: (p.clips || []).filter(liveClip) })).filter((p) => p.clips.length);
     const started = data.games.filter((g) => g.state !== 'pre').length;
