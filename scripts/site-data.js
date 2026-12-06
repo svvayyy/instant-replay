@@ -159,8 +159,10 @@ async function main() {
   const weekGameIds = new Set(wk.games.map((g) => g.id));
   const days = [...new Set(started.map((g) => etDate(new Date(g.start))))].sort();
   const plays = [];
+  const considered = new Set(); // every clip this run could still see, matched or not
   const games = new Map(wk.games.map((g) => [g.id, g]));
   for (const date of days) {
+    for (const c of (await replay.listClips({ date })).clips) considered.add(c.id);
     const res = await replay.highlights({ date, types: TYPES, minConfidence: MIN_CONFIDENCE, limit: 1000 });
     for (const g of res.games) if (weekGameIds.has(g.id)) games.set(g.id, g);
     for (const p of res.plays) if (weekGameIds.has(p.gameId)) plays.push(p);
@@ -191,13 +193,13 @@ async function main() {
     ]),
   );
 
-  // Carry over clips the last snapshot had but this run can no longer see.
+  // Carry over clips the last snapshot had that have since dropped out of every feed.
+  // Clips still visible were re-judged this run, so a rejected match stays rejected.
   if (sameWeek(previous, wk)) {
-    const seenNow = new Set([...byId.values()].flatMap((p) => p.clips.map((c) => c.id)));
     for (const p of previous.plays || []) {
       const target = byId.get(p.id);
       if (!target) continue;
-      for (const c of p.clips || []) if (!seenNow.has(c.id) && notExpired(c, now)) target.clips.push(c);
+      for (const c of p.clips || []) if (!considered.has(c.id) && notExpired(c, now)) target.clips.push(c);
     }
   }
 
