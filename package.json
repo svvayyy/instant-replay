@@ -1,0 +1,48 @@
+{
+  "name": "instant-replay",
+  "version": "0.1.0",
+  "description": "Free, open-source API + MCP server that finds the big NFL plays (TDs, long gains, turnovers) and matches each one to official video clips of that exact play.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "bin": {
+    "instant-replay": "bin/instant-replay.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node bin/instant-replay.js serve",
+    "mcp": "node bin/instant-replay.js mcp",
+    "test": "node --test \"test/*.test.js\"",
+    "smoke": "node scripts/smoke.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "nfl",
+    "football",
+    "highlights",
+    "play-by-play",
+    "video",
+    "api",
+    "mcp",
+    "ai-agents"
+  ],
+  "author": "svvayyy",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/svvayyy/instant-replay.git"
+  },
+  "homepage": "https://github.com/svvayyy/instant-replay#readme",
+  "bugs": {
+    "url": "https://github.com/svvayyy/instant-replay/issues"
+  }
+}

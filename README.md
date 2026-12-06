@@ -1,0 +1,209 @@
+# instant-replay 🏈
+
+**A free, open-source API that tells you what just happened in an NFL game and gives you the video of that exact play.**
+
+Ask it for the big plays (touchdowns, long runs and catches, turnovers, whatever you pick) and you get a plain-English description, yards, quarter and clock, the players involved, and links to the official NFL or team clip of that play. It works for apps (HTTP/JSON), for AI agents (built-in [MCP](https://modelcontextprotocol.io) server), and from your terminal.
+
+```
+$ npx github:svvayyy/instant-replay --team CLE --types td
+
+CIN @ CLE  7-14  (4:14 - 2nd)
+  Q1 13:10  Dylan Sampson 17-yard TD run  [td]
+             ▶ https://www.youtube.com/shorts/BvbVK32Etbo  Cleveland Browns · high 0.87  "Sampson takes it to the house! 🏠"
+  Q1  9:33  Samaje Perine 4-yard TD run  [td]
+             ▶ https://www.youtube.com/watch?v=VxUzLK1oAk0  NFL · high 0.98  "Bengals respond right away! Samaje Perine trudges his way to a TD"
+  Q1  7:56  Shedeur Sanders 66-yard TD pass to KC Concepcion  [td]
+             ▶ https://www.youtube.com/shorts/PlkVPLhAZvA  NFL · high 1  "SHEDEUR SANDERS TO KC CONCEPCION FOR A 66-YARD TD 😱⌚️"
+             ▶ https://www.youtube.com/watch?v=VS3qnKmmhIQ  NFL · high 0.9  "Browns rookie receivers are outrageous! TD by KC Concepcion!!"
+
+3 plays, 3 with clips.
+```
+
+(Real output from Week 13 of the 2026 season, mid-game.)
+
+No API keys, no accounts, no dependencies. Node 22+.
+
+## Why
+
+Play-by-play data is easy to get. Video of a specific play isn't: you have to go hunting through a dozen YouTube channels. This does the matching for you: each play's players, yardage, play type, teams and timing get matched against official clip titles, and every match comes with a confidence score and the reasons behind it.
+
+## Quick start
+
+```bash
+# one-off, no install
+npx github:svvayyy/instant-replay                   # today's big plays
+npx github:svvayyy/instant-replay --team KC --types td,turnover
+npx github:svvayyy/instant-replay find "Tykee Smith interception"
+
+# or clone it
+git clone https://github.com/svvayyy/instant-replay && cd instant-replay
+npm start                                            # API + demo page on http://127.0.0.1:8787
+```
+
+Open `http://127.0.0.1:8787/` for a demo page with the clips embedded under each play.
+
+## Use it from an AI agent (MCP)
+
+The `mcp` command runs an MCP server over stdio with four tools: `get_highlights`, `find_play`, `list_games`, `get_play`.
+
+**Claude Code**
+
+```bash
+claude mcp add instant-replay -- npx -y github:svvayyy/instant-replay mcp
+```
+
+**Claude Desktop, Cursor, OpenClaw, or anything with an `mcpServers` config**
+
+```json
+{
+  "mcpServers": {
+    "instant-replay": {
+      "command": "npx",
+      "args": ["-y", "github:svvayyy/instant-replay", "mcp"]
+    }
+  }
+}
+```
+
+Then just ask: *"Did the Browns score yet? Show me the clip."* or *"What were the biggest plays of the 1pm games?"*
+
+## HTTP API
+
+Run `npm start` (or `npx github:svvayyy/instant-replay serve --port 8787 --host 0.0.0.0`). All endpoints are `GET`, return JSON and send `Access-Control-Allow-Origin: *`.
+
+| Endpoint | What it returns |
+| --- | --- |
+| `/v1/highlights` | Big plays with matched clips |
+| `/v1/search?q=...` | Find one play from a description, e.g. `?q=Concepcion 66 yard touchdown` |
+| `/v1/plays/:playId` | One play (any ESPN play id) with every candidate clip |
+| `/v1/games` | Games, scores and status for a date or week |
+| `/v1/clips` | Every clip that was considered and which play it went to |
+| `/v1` | Index of routes and play types |
+
+Parameters for `/v1/highlights`:
+
+| Param | Default | Notes |
+| --- | --- | --- |
+| `date` | today (US Eastern) | `YYYY-MM-DD`, `today`, `yesterday` |
+| `week` | | regular-season week instead of a date (`&season=2026`) |
+| `game` | | one ESPN game id |
+| `team` | | `CLE`, `KC`, `SF`... (that team's game) |
+| `player` | | only plays involving this player |
+| `types` | `td,long,turnover,return,safety,blocked` | see below, or `all` |
+| `minYards` | `20` | what counts as a "long" play |
+| `minConfidence` | `0.5` | hide clips below this (0-1) |
+| `minImpact` | `0` | minimum win-probability swing (0-1), e.g. `0.1` for game-changing plays |
+| `onlyWithClips` | `false` | drop plays that don't have a clip yet |
+| `sort` | `time` | `time`, `impact` or `yards` |
+| `limit` | `200` | |
+
+Play types: `td` (all touchdowns), `long` (runs/catches of `minYards`+), `turnover`, `int`, `fumble` (lost), `sack`, `fg` (made 50+ yarders), `return` (40+ yard or TD kick/punt returns), `safety`, `blocked`, `fourth_down` (conversions), `all` (every notable play).
+
+Example (trimmed):
+
+```bash
+curl 'http://127.0.0.1:8787/v1/highlights?team=CLE&types=td'
+```
+
+```json
+{
+  "date": "20261206",
+  "total": 3,
+  "withClips": 3,
+  "plays": [
+    {
+      "id": "401873097476",
+      "gameId": "401873097",
+      "game": "CIN @ CLE",
+      "period": 1,
+      "clock": "7:56",
+      "description": "Shedeur Sanders 66-yard TD pass to KC Concepcion",
+      "categories": ["td"],
+      "yards": 66,
+      "impact": 0.109,
+      "players": [
+        { "name": "Shedeur Sanders", "short": "S.Sanders", "role": "passer", "id": "4432762", "team": "CLE" },
+        { "name": "KC Concepcion", "short": "K.Concepcion", "role": "receiver", "id": "4870653", "team": "CLE" }
+      ],
+      "clips": [
+        {
+          "url": "https://www.youtube.com/shorts/PlkVPLhAZvA",
+          "embedUrl": "https://www.youtube.com/embed/PlkVPLhAZvA",
+          "channel": "NFL",
+          "title": "SHEDEUR SANDERS TO KC CONCEPCION FOR A 66-YARD TD 😱⌚️",
+          "publishedAt": "2026-12-06T18:29:28.000Z",
+          "confidence": 1,
+          "label": "high",
+          "reasons": ["names KC Concepcion", "66 yards", "TD"]
+        }
+      ]
+    }
+  ],
+  "games": [{ "id": "401873097", "shortName": "CIN @ CLE", "state": "in", "highlightVideos": [] }],
+  "sources": [{ "source": "youtube-rss", "channel": "NFL", "ok": true, "clips": 15, "new": 2 }],
+  "notes": []
+}
+```
+
+`impact` is the play's swing in win probability (from ESPN), so `sort=impact` puts the plays that actually changed the game first. When a full-game highlights video is posted it shows up in `games[].highlightVideos`.
+
+## How the matching works
+
+1. **Plays** come from ESPN's play-by-play. Each one is parsed into who did what ("S.Sanders pass short middle to K.Concepcion for 66 yards, TOUCHDOWN" → passer, receiver, 66 yards, TD), with names expanded from the box score and the time the play happened.
+2. **Clips** come from the official NFL channel and the official channels of the teams playing (32 verified channel IDs in [`src/teams.js`](src/teams.js)).
+3. **Every clip is scored against every big play** using:
+   - player last names (the receiver/runner/defender counts more than the QB, who's in every pass play), full names and hashtags like `#camhart`
+   - yardage in the title (`66-YARD TD`) vs. the play's yards
+   - play-type words (TD, pick, strip sack, field goal, return, safety...)
+   - team names, the channel's own team and matchup tags like `#CINatCLE`
+   - publish time: clips go up 2-15 minutes after a play, and can't come before it.
+
+   Titles that name a team from another game, look like compilations, or only mention a word that happens to be a first name ("just how they *drew* it up") are pushed down.
+4. **Each clip goes to the single play it fits best.** Close calls get their confidence reduced and say which other play they were confused with. `high` ≥ 0.8, `medium` ≥ 0.6, `low` below that.
+
+Clips that aren't plays (warmups, cleats, tunnel walks) simply don't match anything. `GET /v1/clips` shows every clip and where it went, so you can check the work.
+
+## Limits (read this)
+
+- **Clip history.** Without a key, YouTube's RSS feeds only show each channel's **15 newest uploads**. That's plenty for live games. A running server (`serve`) polls every 2 minutes during games and keeps what it sees in `~/.cache/instant-replay/clips.json`, so it builds up its own history. For older games, set a free [YouTube Data API key](https://developers.google.com/youtube/v3/getting-started) as `YOUTUBE_API_KEY`. It's only used when the RSS feed doesn't reach back far enough, at 1 quota unit per 50 videos.
+- **Not every play gets a clip.** Official channels post touchdowns, turnovers and wild plays, not every 22-yard catch. Plays without a clip have `clips: []`.
+- **Unofficial data.** ESPN's site API is public but undocumented and could change. This project isn't affiliated with the NFL, ESPN, YouTube or any team.
+- **Links only.** instant-replay never downloads or rehosts video. It only links to and embeds clips the NFL and teams posted themselves, so views and ads go to the owners. Please keep it that way if you fork it.
+
+## Use it as a library
+
+```bash
+npm install github:svvayyy/instant-replay
+```
+
+```js
+import { createReplay } from 'instant-replay';
+
+const replay = createReplay();
+const { plays } = await replay.highlights({ team: 'KC', types: 'td,turnover' });
+for (const p of plays) console.log(p.description, p.clips[0]?.url ?? '(no clip yet)');
+```
+
+`createReplay` also has `findPlays({ query })`, `getPlay(id)`, `games({ date })`, `listClips()` and `startPolling()`.
+
+## Configuration
+
+| Env var | Default | |
+| --- | --- | --- |
+| `YOUTUBE_API_KEY` | | optional, see Limits |
+| `INSTANT_REPLAY_STORE` | `~/.cache/instant-replay/clips.json` | clip cache file |
+| `PORT` / `HOST` | `8787` / `127.0.0.1` | for `serve`; use `HOST=0.0.0.0` to expose it |
+| `RATE_LIMIT_PER_MINUTE` | `120` | per IP, for public instances (`0` = off) |
+
+## Development
+
+```bash
+npm test                 # offline tests with recorded-style fixtures
+node scripts/smoke.js    # live run against today's real games: every match + every unmatched clip
+```
+
+Ideas welcome: college football (ESPN has the same API shape), more clip sources, webhooks for "a big play just happened", better nickname handling ("Tater" = Carnell Tate).
+
+## License
+
+MIT
