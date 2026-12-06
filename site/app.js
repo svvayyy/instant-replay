@@ -1,20 +1,22 @@
 // The live parts of the site: this week's big plays (from data/latest.json, which a
-// GitHub Action refreshes during games), the "Latest" ticker in the hero, and the
-// copy buttons. Everything from the data file is untrusted text: it is only ever
-// set with textContent, and links are checked before use.
+// GitHub Action refreshes during games), the latest play in the hero, the filter
+// dropdowns, and the terminal tabs. Everything from the data file is untrusted text:
+// it is only ever set with textContent, and links are checked before use.
 
 const PAGE = 9;
-const grid = document.getElementById('grid');
-const meta = document.getElementById('plays-meta');
-const title = document.getElementById('plays-title');
-const controls = document.getElementById('controls');
-const teamSelect = document.getElementById('team');
-const sortSelect = document.getElementById('sort');
-const moreButton = document.getElementById('more');
-const ticker = document.getElementById('ticker');
-const tickerText = document.getElementById('ticker-text');
+const $ = (id) => document.getElementById(id);
+const grid = $('grid');
+const meta = $('plays-meta');
+const title = $('plays-title');
+const controls = $('controls');
+const moreButton = $('more');
+const latest = $('latest');
+const latestWhen = $('latest-when');
+const latestText = $('latest-text');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-const state = { data: null, filter: 'all', team: '', sort: 'impact', shown: PAGE };
+const state = { data: null, plays: [], filter: 'all', team: '', sort: 'impact', shown: PAGE };
+const dropdowns = {};
 
 const YT_ID = /^[A-Za-z0-9_-]{6,20}$/;
 
@@ -48,6 +50,9 @@ function youtubeId(clip) {
   return m && YT_ID.test(m[1]) ? m[1] : null;
 }
 
+const time = (p) => Date.parse(p.wallclock) || 0;
+const liveClip = (c) => !c.expiresAt || Date.parse(c.expiresAt) > Date.now();
+
 function ago(iso) {
   const ms = Date.now() - Date.parse(iso);
   if (!Number.isFinite(ms)) return '';
@@ -60,56 +65,47 @@ function ago(iso) {
   return `${d} day${d === 1 ? '' : 's'} ago`;
 }
 
-const CATEGORY_LABEL = { td: 'TD', long: 'Big gain', turnover: 'Turnover', return: 'Return', safety: 'Safety', blocked: 'Blocked kick', fg: 'Long FG' };
+/** How long ago a play happened, for the hero tag. Only "Just now" when it really is. */
+function recency(iso) {
+  const min = (Date.now() - Date.parse(iso)) / 60_000;
+  if (!Number.isFinite(min)) return { text: 'Latest', fresh: false };
+  if (min < 15) return { text: 'Just now', fresh: true };
+  if (min < 60) return { text: `${Math.round(min)} min ago`, fresh: false };
+  const h = Math.round(min / 60);
+  if (h < 24) return { text: `${h} hr ago`, fresh: false };
+  const d = Math.round(h / 24);
+  return { text: d === 1 ? 'Yesterday' : `${d} days ago`, fresh: false };
+}
+
+const FILTERS = [
+  ['all', 'All plays'],
+  ['td', 'Touchdowns'],
+  ['turnover', 'Turnovers'],
+  ['long', 'Long plays'],
+  ['return', 'Big returns'],
+  ['fg', 'Long field goals'],
+  ['safety', 'Safeties'],
+  ['blocked', 'Blocked kicks'],
+];
+const SORTS = [
+  ['impact', 'Biggest moments'],
+  ['recent', 'Most recent'],
+];
+
+// ---------------------------------------------------------------------------
+// Play cards
 
 function matchLabel(clip) {
   if (clip.exact) return { text: 'Exact match', cls: 'match exact' };
   if (clip.label === 'high') return { text: 'Strong match', cls: 'match' };
-  return { text: 'Likely match', cls: 'match' };
+  return { text: 'Likely match', cls: 'match likely' };
 }
 
-function channelName(clip) {
+/** Short source name for a clip link: ESPN, NFL, or the team ("Browns"). */
+function sourceName(clip) {
   if (clip.source === 'espn') return 'ESPN';
-  return clip.channel ? `${clip.channel} on YouTube` : 'YouTube';
-}
-
-function mediaFor(play) {
-  // Prefer a YouTube clip: it has a thumbnail and plays right here.
-  const yt = play.clips.find((c) => youtubeId(c));
-  if (yt) {
-    const id = youtubeId(yt);
-    const thumb = /^https:\/\/i\d?\.ytimg\.com\//.test(yt.thumbnail || '') ? yt.thumbnail : `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
-    const button = el('button', { type: 'button', class: 'media', 'aria-label': `Play clip: ${play.description}` },
-      el('img', { src: thumb, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'strict-origin-when-cross-origin' }),
-      el('span', { class: 'play-icon', 'aria-hidden': 'true' }));
-    button.addEventListener('click', () => {
-      const frame = el('iframe', {
-        src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1`,
-        title: yt.title || play.description,
-        allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
-        referrerpolicy: 'strict-origin-when-cross-origin',
-      });
-      const holder = el('div', { class: 'media' }, frame);
-      button.replaceWith(holder);
-      frame.focus();
-    }, { once: true });
-    return { node: button, clip: yt };
-  }
-  // ESPN clips can't be embedded, so they get a scoreboard-style card that links out.
-  const espn = play.clips.find((c) => c.source === 'espn' && safeUrl(c.url));
-  if (espn) {
-    const { team, head, sub } = scorebug(play);
-    const link = el('a', { class: 'media bug', href: safeUrl(espn.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Watch on ESPN: ${play.description}` },
-      el('span', { class: 'bug-top' },
-        team ? el('span', { class: 'bug-team', text: team }) : el('span'),
-        el('span', { class: 'bug-src', text: 'ESPN clip' })),
-      el('span', { class: 'bug-main' },
-        el('span', { class: 'bug-head', text: head }),
-        sub ? el('span', { class: 'bug-sub', text: sub }) : null),
-      el('span', { class: 'bug-go', text: 'Watch on ESPN ↗' }));
-    return { node: link, clip: espn };
-  }
-  return null;
+  const channel = String(clip.channel || 'YouTube');
+  return channel === 'NFL' ? 'NFL' : channel.split(' ').pop();
 }
 
 /** The big words on an ESPN card: who, what, how far. */
@@ -135,96 +131,299 @@ function scorebug(play) {
   return { team, head, sub };
 }
 
+function mediaFor(play) {
+  // Prefer a YouTube clip: it has a thumbnail and plays right here.
+  const yt = play.clips.find((c) => youtubeId(c));
+  if (yt) {
+    const id = youtubeId(yt);
+    const thumb = /^https:\/\/i\d?\.ytimg\.com\//.test(yt.thumbnail || '') ? yt.thumbnail : `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+    const button = el('button', { type: 'button', class: 'media', 'aria-label': `Play clip: ${play.description}` },
+      el('img', { src: thumb, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'strict-origin-when-cross-origin' }),
+      el('span', { class: 'play-icon', 'aria-hidden': 'true' }));
+    button.addEventListener('click', () => {
+      const frame = el('iframe', {
+        src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1`,
+        title: yt.title || play.description,
+        allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
+        referrerpolicy: 'strict-origin-when-cross-origin',
+      });
+      button.replaceWith(el('div', { class: 'media' }, frame));
+      frame.focus();
+    }, { once: true });
+    return { node: button, clip: yt };
+  }
+  // ESPN clips can't be embedded, so they get a scoreboard-style graphic that links out.
+  const espn = play.clips.find((c) => c.source === 'espn' && safeUrl(c.url));
+  if (espn) {
+    const { team, head, sub } = scorebug(play);
+    const link = el('a', { class: 'media bug', href: safeUrl(espn.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Watch on ESPN: ${play.description} (opens in a new tab)` },
+      el('span', { class: 'bug-top' },
+        team ? el('span', { class: 'bug-team', text: team }) : el('span'),
+        el('span', { class: 'bug-src', text: 'ESPN clip' })),
+      el('span', { class: 'bug-main' },
+        el('span', { class: 'bug-head', text: head }),
+        sub ? el('span', { class: 'bug-sub', text: sub }) : null),
+      el('span', { class: 'bug-go', text: 'Watch on ESPN ↗' }));
+    return { node: link, clip: espn };
+  }
+  return null;
+}
+
 function card(play) {
   const media = mediaFor(play);
   if (!media) return null;
-  const best = media.clip; // the label describes the clip that's shown
-  const m = matchLabel(best);
+  const m = matchLabel(media.clip); // the label describes the clip that's shown
 
-  const cats = (play.categories || []).filter((c) => CATEGORY_LABEL[c]).slice(0, 2);
-  const metaRow = el('div', { class: 'play-meta' },
-    el('strong', { text: `Q${play.period} ${play.clock ?? ''}`.trim() }),
-    el('span', { text: play.game || '' }),
-    ...cats.map((c) => el('span', { class: `tag ${c}`, text: CATEGORY_LABEL[c] })));
-
-  const foot = el('div', { class: 'play-foot' }, el('span', { class: m.cls, title: best.reasons?.length ? best.reasons.join(', ') : null, text: m.text }));
+  const links = el('span', { class: 'play-links' });
   const seen = new Set();
   for (const clip of play.clips) {
+    if (clip === media.clip && clip.source === 'espn') continue; // the graphic already links there
     const href = safeUrl(clip.url);
-    const name = channelName(clip);
-    if (!href || seen.has(name)) continue; // one link per channel is plenty
+    const name = sourceName(clip);
+    if (!href || seen.has(name)) continue;
     seen.add(name);
-    foot.append(el('a', { href, target: '_blank', rel: 'noopener noreferrer', title: clip.title, 'aria-label': `${name} clip: ${play.description} (opens in a new tab)`, text: `${name} ↗` }));
+    links.append(el('a', { href, target: '_blank', rel: 'noopener noreferrer', title: `${clip.channel || name}: ${clip.title}`, 'aria-label': `${clip.channel || name} clip: ${play.description} (opens in a new tab)`, text: `${name} ↗` }));
   }
 
-  return el('article', { class: 'play' }, media.node,
-    el('div', { class: 'play-body' }, metaRow, el('p', { class: 'play-desc', text: play.description }), foot));
+  const when = [`Q${play.period} ${play.clock ?? ''}`.trim(), play.game].filter(Boolean).join(' · ');
+  return el('article', { class: 'play', 'data-id': play.id },
+    el('div', { class: 'play-media' }, media.node),
+    el('div', { class: 'play-body' },
+      el('h3', { class: 'play-title', text: play.description }),
+      el('p', { class: 'play-desc', text: when }),
+      el('div', { class: 'play-foot' },
+        el('span', { class: m.cls, title: media.clip.reasons?.length ? media.clip.reasons.join(', ') : null, text: m.text }),
+        links.childElementCount ? links : null)));
 }
 
-const live = (c) => !c.expiresAt || Date.parse(c.expiresAt) > Date.now();
-
 function visiblePlays() {
-  const { data, filter, team, sort } = state;
-  // ESPN removes game clips after about 48 hours; hide them as soon as they expire.
-  let plays = data.plays.map((p) => ({ ...p, clips: (p.clips || []).filter(live) })).filter((p) => p.clips.length);
+  const { filter, team, sort } = state;
+  let plays = state.plays;
   if (filter !== 'all') plays = plays.filter((p) => p.categories?.includes(filter));
   if (team) plays = plays.filter((p) => p.offense === team || p.defense === team);
-  const time = (p) => Date.parse(p.wallclock) || 0;
-  plays = [...plays].sort(sort === 'recent' ? (a, b) => time(b) - time(a) : (a, b) => (b.impact ?? 0) - (a.impact ?? 0) || time(b) - time(a));
-  return plays;
+  return [...plays].sort(sort === 'recent' ? (a, b) => time(b) - time(a) : (a, b) => (b.impact ?? 0) - (a.impact ?? 0) || time(b) - time(a));
 }
 
 function render() {
   const plays = visiblePlays();
-  grid.replaceChildren();
   const cards = plays.slice(0, state.shown).map(card).filter(Boolean);
-  if (cards.length) grid.append(...cards);
-  else grid.append(el('p', { class: 'empty', text: state.data.plays.length ? 'No clips for this filter yet.' : 'No clips yet this week. They show up a few minutes after each big play.' }));
+  grid.replaceChildren(...(cards.length ? cards : [el('p', { class: 'empty', text: state.plays.length ? 'No clips for these filters yet.' : 'No clips yet this week. They show up a few minutes after each big play.' })]));
   moreButton.hidden = plays.length <= state.shown;
 }
 
-function setupControls(data) {
-  const teams = new Set();
-  for (const g of data.games) {
-    if (g.state === 'pre') continue;
-    teams.add(g.away.abbr);
-    teams.add(g.home.abbr);
+// ---------------------------------------------------------------------------
+// Dropdowns: a button that opens a listbox. Keyboard: arrows, Home/End, type to
+// jump, Enter or Space to pick, Escape to close.
+
+let dropdownCount = 0;
+let openDropdown = null;
+document.addEventListener('pointerdown', (e) => {
+  if (openDropdown && !openDropdown.root.contains(e.target)) openDropdown.close(false);
+}, true);
+window.addEventListener('resize', () => openDropdown?.close(false));
+
+function dropdown({ label, getOptions, value, onChange }) {
+  const id = `dd${++dropdownCount}`;
+  const valueEl = el('span', { class: 'dd-value' });
+  const button = el('button', { type: 'button', class: 'dd-btn', id: `${id}-btn`, 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': `${id}-list` },
+    el('span', { class: 'dd-label', id: `${id}-label`, text: label }),
+    valueEl,
+    el('span', { class: 'dd-chev', 'aria-hidden': 'true' }));
+  const list = el('ul', { class: 'dd-menu', role: 'listbox', id: `${id}-list`, 'aria-labelledby': `${id}-label`, tabindex: '-1', hidden: true });
+  const root = el('div', { class: 'dd' }, button, list);
+
+  let items = [];
+  let current = value;
+  let active = -1;
+  let typed = '';
+  let typedAt = 0;
+
+  function sync() {
+    const selected = items.find((x) => x.value === current) || items[0];
+    valueEl.textContent = selected ? selected.label : '';
+    for (const x of items) x.li.setAttribute('aria-selected', String(x.value === current));
   }
-  const names = new Map(data.games.flatMap((g) => [[g.away.abbr, g.away.name], [g.home.abbr, g.home.name]]));
-  for (const abbr of [...teams].filter(Boolean).sort((a, b) => (names.get(a) || a).localeCompare(names.get(b) || b))) {
-    teamSelect.append(el('option', { value: abbr, text: names.get(abbr) || abbr }));
-  }
-  for (const chip of controls.querySelectorAll('.chip')) {
-    chip.addEventListener('click', () => {
-      state.filter = chip.dataset.filter;
-      state.shown = PAGE;
-      for (const c of controls.querySelectorAll('.chip')) c.setAttribute('aria-pressed', String(c === chip));
-      render();
+
+  function setOptions(opts) {
+    items = opts.map((o, i) => {
+      const li = el('li', { class: o.count === 0 ? 'dd-opt none' : 'dd-opt', role: 'option', id: `${id}-o${i}`, 'aria-selected': 'false' },
+        el('span', { class: 'dd-check', 'aria-hidden': 'true' }),
+        el('span', { class: 'dd-opt-label', text: o.label }),
+        o.count != null ? el('span', { class: 'dd-count', text: String(o.count) }) : null);
+      li.addEventListener('click', () => {
+        choose(i);
+        close(true);
+      });
+      li.addEventListener('pointermove', () => setActive(i, false));
+      return { ...o, li };
     });
+    list.replaceChildren(...items.map((x) => x.li));
+    sync();
   }
-  teamSelect.addEventListener('change', () => {
-    state.team = teamSelect.value;
+
+  function setActive(i, scroll = true) {
+    if (!items.length) return;
+    active = Math.max(0, Math.min(items.length - 1, i));
+    items.forEach((x, j) => x.li.classList.toggle('active', j === active));
+    list.setAttribute('aria-activedescendant', items[active].li.id);
+    if (scroll) items[active].li.scrollIntoView({ block: 'nearest' });
+  }
+
+  function choose(i) {
+    const next = items[i]?.value;
+    if (next === undefined || next === current) return;
+    current = next;
+    sync();
+    onChange(next);
+  }
+
+  function open() {
+    if (openDropdown && openDropdown !== api) openDropdown.close(false);
+    setOptions(getOptions());
+    list.hidden = false;
+    root.classList.add('open');
+    button.setAttribute('aria-expanded', 'true');
+    list.classList.remove('flip');
+    if (list.getBoundingClientRect().right > window.innerWidth - 8) list.classList.add('flip');
+    setActive(Math.max(0, items.findIndex((x) => x.value === current)));
+    list.focus({ preventScroll: true });
+    openDropdown = api;
+  }
+
+  function close(focusButton = true) {
+    if (list.hidden) return;
+    list.hidden = true;
+    root.classList.remove('open');
+    button.setAttribute('aria-expanded', 'false');
+    list.removeAttribute('aria-activedescendant');
+    if (openDropdown === api) openDropdown = null;
+    if (focusButton) button.focus();
+  }
+
+  function typeahead(ch) {
+    const now = Date.now();
+    typed = now - typedAt > 700 ? ch : typed + ch;
+    typedAt = now;
+    const start = typed.length === 1 ? active + 1 : active;
+    for (let n = 0; n < items.length; n++) {
+      const j = (start + n) % items.length;
+      if (items[j].label.toLowerCase().startsWith(typed)) return setActive(j);
+    }
+  }
+
+  button.addEventListener('click', () => (list.hidden ? open() : close()));
+  button.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      open();
+    }
+  });
+  list.addEventListener('keydown', (e) => {
+    const k = e.key;
+    if (k === 'ArrowDown') setActive(active + 1);
+    else if (k === 'ArrowUp') setActive(active - 1);
+    else if (k === 'Home') setActive(0);
+    else if (k === 'End') setActive(items.length - 1);
+    else if (k === 'PageDown') setActive(active + 8);
+    else if (k === 'PageUp') setActive(active - 8);
+    else if (k === 'Enter' || k === ' ') {
+      choose(active);
+      close(true);
+    } else if (k === 'Escape') close(true);
+    else if (k === 'Tab') {
+      close(false);
+      return;
+    } else if (k.length === 1 && /\S/.test(k) && !e.metaKey && !e.ctrlKey && !e.altKey) typeahead(k.toLowerCase());
+    else return;
+    e.preventDefault();
+  });
+  list.addEventListener('focusout', (e) => {
+    if (!root.contains(e.relatedTarget)) close(false);
+  });
+
+  const api = {
+    root,
+    close,
+    setOptions,
+    setValue(v) {
+      current = v;
+      sync();
+    },
+  };
+  setOptions(getOptions());
+  return api;
+}
+
+function setupControls(data) {
+  // Counts follow the other filters, so a choice never leads to an empty page by surprise.
+  const matches = ({ filter = state.filter, team = state.team } = {}) => state.plays.filter((p) =>
+    (filter === 'all' || p.categories?.includes(filter)) && (!team || p.offense === team || p.defense === team)).length;
+
+  const names = new Map(data.games.flatMap((g) => [[g.away.abbr, g.away.name], [g.home.abbr, g.home.name]]));
+  const teams = [...new Set(data.games.filter((g) => g.state !== 'pre').flatMap((g) => [g.away.abbr, g.home.abbr]).filter(Boolean))]
+    .map((abbr) => ({ abbr, name: names.get(abbr) || abbr }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const filterOptions = () => FILTERS
+    .map(([value, label]) => ({ value, label, count: matches({ filter: value }) }))
+    .filter((o) => o.value === 'all' || o.value === state.filter || state.plays.some((p) => p.categories?.includes(o.value)));
+  const teamOptions = () => [
+    { value: '', label: 'All teams', count: matches({ team: '' }) },
+    ...teams.map((t) => ({ value: t.abbr, label: t.name, count: matches({ team: t.abbr }) })),
+  ];
+
+  const update = (key) => (value) => {
+    state[key] = value;
     state.shown = PAGE;
     render();
-  });
-  sortSelect.addEventListener('change', () => {
-    state.sort = sortSelect.value;
-    state.shown = PAGE;
-    render();
-  });
+  };
+  dropdowns.filter = dropdown({ label: 'Plays', getOptions: filterOptions, value: state.filter, onChange: update('filter') });
+  dropdowns.team = dropdown({ label: 'Team', getOptions: teamOptions, value: state.team, onChange: update('team') });
+  dropdowns.sort = dropdown({ label: 'Sort', getOptions: () => SORTS.map(([value, label]) => ({ value, label })), value: state.sort, onChange: update('sort') });
+  controls.replaceChildren(dropdowns.filter.root, dropdowns.team.root, dropdowns.sort.root);
+  controls.hidden = false;
+
   moreButton.addEventListener('click', () => {
     state.shown += PAGE;
     render();
   });
-  controls.hidden = false;
 }
 
-function showTicker(data) {
-  const latest = [...data.plays].filter((p) => p.clips?.length).sort((a, b) => (Date.parse(b.wallclock) || 0) - (Date.parse(a.wallclock) || 0))[0];
-  if (!latest) return;
-  tickerText.textContent = `${latest.game} · ${latest.description}`;
-  ticker.hidden = false;
+// ---------------------------------------------------------------------------
+// The latest play in the hero
+
+function showLatest() {
+  const play = [...state.plays].sort((a, b) => time(b) - time(a))[0];
+  if (!play) return;
+  const r = recency(play.wallclock);
+  latestWhen.textContent = r.text;
+  latest.classList.toggle('fresh', r.fresh);
+  latestText.textContent = `${play.game} · ${play.description}`;
+  latest.setAttribute('aria-label', `Latest play, ${r.text.toLowerCase()}: ${play.game}, ${play.description}`);
+  latest.hidden = false;
 }
+
+// Clicking it shows the plays newest first, with that play at the top.
+latest.addEventListener('click', (e) => {
+  if (!state.data) return;
+  e.preventDefault();
+  Object.assign(state, { filter: 'all', team: '', sort: 'recent', shown: PAGE });
+  dropdowns.filter?.setValue('all');
+  dropdowns.team?.setValue('');
+  dropdowns.sort?.setValue('recent');
+  render();
+  history.replaceState(null, '', '#plays');
+  $('plays').scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  title.focus({ preventScroll: true });
+  const first = grid.querySelector('.play');
+  if (first) {
+    first.classList.add('flash');
+    setTimeout(() => first.classList.remove("flash"), 3200);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Load this week's plays
 
 async function load() {
   try {
@@ -233,36 +432,84 @@ async function load() {
     const data = await res.json();
     if (!Array.isArray(data.plays) || !Array.isArray(data.games)) throw new Error('bad data');
     state.data = data;
+    // ESPN removes game clips after about 48 hours, so expired ones are dropped here too.
+    state.plays = data.plays.map((p) => ({ ...p, clips: (p.clips || []).filter(liveClip) })).filter((p) => p.clips.length);
     const started = data.games.filter((g) => g.state !== 'pre').length;
     title.textContent = /^Week /.test(data.label) ? `${data.label}’s big plays` : `${data.label} big plays`;
     const parts = [`Updated ${ago(data.generatedAt)}`];
-    if (data.totals?.clips) parts.push(`${data.totals.clips} clips for ${data.totals.withClips} plays from ${started} game${started === 1 ? '' : 's'}`);
+    const clips = state.plays.reduce((n, p) => n + p.clips.length, 0);
+    if (clips) parts.push(`${clips} clips for ${state.plays.length} plays from ${started} game${started === 1 ? '' : 's'}`);
     meta.textContent = `${parts.join(' · ')}. Refreshes about every 20 minutes while games are on.`;
     setupControls(data);
     render();
-    showTicker(data);
-  } catch (err) {
+    showLatest();
+    setInterval(showLatest, 60_000);
+  } catch {
     meta.textContent = 'Couldn’t load this week’s plays right now. Run it yourself with the commands below.';
     grid.replaceChildren();
   }
 }
 
-for (const button of document.querySelectorAll('.copy')) {
-  button.addEventListener('click', async () => {
-    const text = button.previousElementSibling?.textContent ?? '';
-    try {
-      await navigator.clipboard.writeText(text);
-      button.textContent = 'Copied';
-    } catch {
-      const range = document.createRange();
-      range.selectNodeContents(button.previousElementSibling);
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
-      button.textContent = 'Selected';
-    }
-    setTimeout(() => (button.textContent = 'Copy'), 1600);
-  });
+// ---------------------------------------------------------------------------
+// "Use it your way": tabs that switch the terminal window, and its copy button
+
+const tabs = [...document.querySelectorAll('.mode')];
+const panel = $('term-panel');
+const outputs = [...panel.querySelectorAll('.term-pre')];
+const termTitle = $('term-title');
+const copyButton = $('term-copy');
+
+function selectMode(tab, focus = false) {
+  for (const t of tabs) {
+    const on = t === tab;
+    t.setAttribute('aria-selected', String(on));
+    t.tabIndex = on ? 0 : -1;
+  }
+  for (const pre of outputs) pre.hidden = pre.dataset.mode !== tab.dataset.mode;
+  panel.setAttribute('aria-labelledby', tab.id);
+  termTitle.textContent = tab.dataset.title || '';
+  if (focus) tab.focus();
 }
+
+tabs.forEach((tab, i) => {
+  tab.addEventListener('click', () => selectMode(tab));
+  tab.addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    let j = null;
+    if (step) j = (i + step + tabs.length) % tabs.length;
+    else if (e.key === 'Home') j = 0;
+    else if (e.key === 'End') j = tabs.length - 1;
+    if (j === null) return;
+    e.preventDefault();
+    selectMode(tabs[j], true);
+  });
+});
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Older browsers, or no clipboard permission: copy through a hidden textarea.
+    const area = el('textarea', { readonly: true, 'aria-hidden': 'true', class: 'visually-hidden' });
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {}
+    area.remove();
+    copyButton.focus();
+    return ok;
+  }
+}
+
+copyButton.addEventListener('click', async () => {
+  const pre = outputs.find((p) => !p.hidden);
+  const ok = await copyText(pre?.dataset.copy || '');
+  copyButton.textContent = ok ? 'Copied' : 'Couldn’t copy';
+  setTimeout(() => (copyButton.textContent = 'Copy command'), 1600);
+});
 
 load();

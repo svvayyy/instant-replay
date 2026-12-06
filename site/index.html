@@ -19,10 +19,11 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg?v=7e1955796b" type="image/svg+xml">
   <link rel="preload" href="fonts/barlow-condensed-800i.woff2?v=73f94496e8" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=a8d8734b3e">
+  <link rel="stylesheet" href="styles.css?v=c0ed376896">
 </head>
 <body>
   <a class="skip" href="#plays">Skip to this week’s plays</a>
+
   <header class="hero">
     <canvas class="burst" id="burst" aria-hidden="true"></canvas>
     <div class="hero-fade" aria-hidden="true"></div>
@@ -44,17 +45,16 @@
     </nav>
 
     <div class="hero-main">
-      <p class="eyebrow">Free and open source · For apps and AI agents</p>
+      <p class="eyebrow"><span>Free and open source</span><span class="sep" aria-hidden="true">·</span><span>For apps and AI agents</span></p>
       <h1 class="wordmark"><span>Instant</span> <span>Replay</span></h1>
       <p class="tagline">Every big NFL play, with the video of that exact play.</p>
       <div class="actions">
         <a class="button" href="#plays">See this week’s plays</a>
         <a class="button ghost" href="https://github.com/svvayyy/instant-replay">View on GitHub</a>
       </div>
-      <a class="ticker" id="ticker" href="#plays" hidden>
-        <span class="ticker-dot" aria-hidden="true"></span>
-        <span class="ticker-label">Latest</span>
-        <span class="ticker-text" id="ticker-text"></span>
+      <a class="latest" id="latest" href="#plays" hidden>
+        <span class="latest-tag"><span class="latest-dot" aria-hidden="true"></span><span id="latest-when">Just now</span></span>
+        <span class="latest-text" id="latest-text"></span>
       </a>
     </div>
   </header>
@@ -67,126 +67,130 @@
     <section class="plays" id="plays" aria-labelledby="plays-title">
       <div class="plays-head">
         <div>
-          <h2 class="title" id="plays-title">This week’s big plays</h2>
+          <h2 class="title" id="plays-title" tabindex="-1">This week’s big plays</h2>
           <p class="section-lede" id="plays-meta">Loading the latest plays…</p>
         </div>
-        <div class="controls" id="controls" hidden>
-          <div class="chips" role="group" aria-label="Kind of play">
-            <button type="button" class="chip" data-filter="all" aria-pressed="true">All</button>
-            <button type="button" class="chip" data-filter="td" aria-pressed="false">Touchdowns</button>
-            <button type="button" class="chip" data-filter="turnover" aria-pressed="false">Turnovers</button>
-            <button type="button" class="chip" data-filter="long" aria-pressed="false">Long plays</button>
-          </div>
-          <label class="select">
-            <span class="visually-hidden">Team</span>
-            <select id="team">
-              <option value="">All teams</option>
-            </select>
-          </label>
-          <label class="select">
-            <span class="visually-hidden">Sort</span>
-            <select id="sort">
-              <option value="impact">Biggest moments</option>
-              <option value="recent">Most recent</option>
-            </select>
-          </label>
-        </div>
+        <div class="controls" id="controls" hidden></div>
       </div>
       <div class="grid" id="grid" aria-live="polite"></div>
       <div class="more-wrap"><button type="button" class="button ghost dark" id="more" hidden>Show more plays</button></div>
-      <p class="note" id="plays-note">Clips are the official uploads from the NFL, all 32 teams and ESPN. Nothing is copied or rehosted.</p>
-    </section>
-
-    <section class="how" id="how" aria-labelledby="how-title">
-      <h2 class="title" id="how-title">One call, the whole story</h2>
-      <p class="section-lede">Ask for a team, a player or a kind of play. You get what happened in plain English, with the clip.</p>
-      <div class="panes">
-        <figure class="pane">
-          <figcaption>terminal</figcaption>
-<pre><code><span class="p">$</span> npx github:svvayyy/instant-replay --team CLE --types td
-
-<span class="hl">CIN @ CLE  10-24  (1:21 - 3rd)</span>
-  Q1 13:10  Dylan Sampson 17-yard TD run
-            <span class="c">▶ espn.com/video/clip/_/id/50704276  ESPN · high 1</span>
-            <span class="c">▶ youtube.com/shorts/BvbVK32Etbo  Cleveland Browns · high 0.87</span>
-  Q1  7:56  Shedeur Sanders 66-yard TD pass to KC Concepcion
-            <span class="c">▶ espn.com/video/clip/_/id/50704505  ESPN · high 1</span>
-            <span class="c">▶ youtube.com/shorts/PlkVPLhAZvA  NFL · high 1</span>
-  Q3 10:48  Shedeur Sanders 3-yard TD pass to Jerry Jeudy
-            <span class="c">▶ espn.com/video/clip/_/id/50705549  ESPN · high 1</span>
-            <span class="c">▶ youtube.com/shorts/NcjeyExMSqA  Cleveland Browns · high 0.8</span>
-
-<span class="ok">4 plays, 4 with clips.</span></code></pre>
-        </figure>
-        <figure class="pane">
-          <figcaption>GET /v1/highlights?team=CLE&amp;types=td</figcaption>
-<pre><code>{
-  <span class="k">"description"</span>: <span class="s">"Shedeur Sanders 66-yard TD pass to KC Concepcion"</span>,
-  <span class="k">"period"</span>: <span class="n">1</span>, <span class="k">"clock"</span>: <span class="s">"7:56"</span>, <span class="k">"yards"</span>: <span class="n">66</span>,
-  <span class="k">"clips"</span>: [
-    {
-      <span class="k">"source"</span>: <span class="s">"espn"</span>, <span class="k">"exact"</span>: <span class="n">true</span>, <span class="k">"confidence"</span>: <span class="n">1</span>,
-      <span class="k">"url"</span>: <span class="s">"https://www.espn.com/video/clip/_/id/50704505/…"</span>
-    },
-    {
-      <span class="k">"source"</span>: <span class="s">"youtube"</span>, <span class="k">"channel"</span>: <span class="s">"NFL"</span>, <span class="k">"confidence"</span>: <span class="n">1</span>,
-      <span class="k">"embedUrl"</span>: <span class="s">"https://www.youtube.com/embed/PlkVPLhAZvA"</span>,
-      <span class="k">"reasons"</span>: [<span class="s">"names KC Concepcion"</span>, <span class="s">"66 yards"</span>, <span class="s">"TD"</span>]
-    }
-  ]
-}</code></pre>
-        </figure>
-      </div>
-      <p class="note">Real output from Week 13 of the 2026 season, trimmed to fit: links are shortened, and one play and the clip titles are left out.</p>
+      <p class="note">Clips are the official uploads from the NFL, all 32 teams and ESPN. Nothing is copied or rehosted.</p>
     </section>
 
     <section class="use" id="use" aria-labelledby="use-title">
       <h2 class="title" id="use-title">Use it your way</h2>
-      <p class="section-lede">No API keys, no accounts and no dependencies. You need Node 22 or newer.</p>
-      <div class="cards">
-        <article class="card">
-          <h3>AI agents</h3>
-          <p>Add the MCP server, then ask things like “did the Browns score? Show me the clip.”</p>
-          <div class="code"><code>claude mcp add instant-replay -- npx -y github:svvayyy/instant-replay mcp</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
-          <p class="small">Tools: <code>get_highlights</code>, <code>find_play</code>, <code>list_games</code>, <code>get_play</code>. Works with Claude, Cursor, OpenClaw and any app with an <code>mcpServers</code> config.</p>
-        </article>
-        <article class="card">
-          <h3>Apps</h3>
-          <p>Run the HTTP API, then ask it for JSON. CORS is on, so a web page can call it directly.</p>
-          <div class="code"><code>npx github:svvayyy/instant-replay serve</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
-          <div class="code"><code>curl "localhost:8787/v1/highlights?week=13&amp;team=KC&amp;types=td"</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
-          <p class="small">Also works as a library: <code>import { createReplay } from 'instant-replay'</code>.</p>
-        </article>
-        <article class="card">
-          <h3>Terminal</h3>
-          <p>Look up today’s big plays, or find one play from a description.</p>
-          <div class="code"><code>npx github:svvayyy/instant-replay --types td,turnover</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
-          <div class="code"><code>npx github:svvayyy/instant-replay find "Tykee Smith interception" --week 13</code><button type="button" class="copy" aria-label="Copy command">Copy</button></div>
-        </article>
+      <p class="section-lede">One call gets you what happened, in plain English, with the clip. No API keys, no accounts and no dependencies. You need Node 22 or newer.</p>
+
+      <div class="use-grid">
+        <div class="modes" role="tablist" aria-label="Ways to use Instant Replay" aria-orientation="vertical">
+          <button type="button" class="mode" role="tab" id="tab-agents" aria-selected="true" aria-controls="term-panel" data-mode="agents" data-title="instant-replay — mcp">
+            <span class="mode-name">AI agents</span>
+            <span class="mode-desc">Add the MCP server and ask things like “did the Browns score? Show me the clip.” Works with Claude, Cursor, OpenClaw and anything with an <code>mcpServers</code> config.</span>
+          </button>
+          <button type="button" class="mode" role="tab" id="tab-apps" aria-selected="false" aria-controls="term-panel" tabindex="-1" data-mode="apps" data-title="instant-replay — http api">
+            <span class="mode-name">Apps</span>
+            <span class="mode-desc">Run the HTTP API and fetch JSON. CORS is on, so a web page can call it directly. It also works as a Node library.</span>
+          </button>
+          <button type="button" class="mode" role="tab" id="tab-cli" aria-selected="false" aria-controls="term-panel" tabindex="-1" data-mode="cli" data-title="instant-replay — cli">
+            <span class="mode-name">Terminal</span>
+            <span class="mode-desc">Look up the big plays for a day, a week or a team, or find one play from a description.</span>
+          </button>
+        </div>
+
+        <div class="term">
+          <div class="term-bar">
+            <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="term-title" id="term-title">instant-replay — mcp</span>
+            <button type="button" class="term-copy" id="term-copy">Copy command</button>
+          </div>
+          <div class="term-body" id="term-panel" role="tabpanel" aria-labelledby="tab-agents" tabindex="0">
+<pre class="term-pre" data-mode="agents" data-copy="claude mcp add instant-replay -- npx -y github:svvayyy/instant-replay mcp"><code><span class="p">$</span> claude mcp add instant-replay -- npx -y github:svvayyy/instant-replay mcp
+
+<span class="c"># Ask your agent about a play. It calls find_play:</span>
+<span class="hl">find_play</span> {<span class="k">"query"</span>: <span class="s">"Concepcion 66 yard touchdown"</span>, <span class="k">"week"</span>: <span class="n">13</span>}
+
+<span class="hl">CIN @ CLE Q1 7:56: Shedeur Sanders 66-yard TD pass to KC Concepcion</span> [td, long]
+   <span class="r">▶</span> espn.com/video/clip/_/id/50704505  <span class="c">(ESPN, high confidence 1)</span>
+     <span class="c">"Live on CBS: Shedeur Sanders finds KC Concepcion for a 66-yard Browns TD"</span>
+   <span class="r">▶</span> youtube.com/shorts/PlkVPLhAZvA  <span class="c">(NFL, high confidence 1)</span>
+     <span class="c">"SHEDEUR SANDERS TO KC CONCEPCION FOR A 66-YARD TD 😱⌚️"</span>
+   <span class="r">▶</span> youtube.com/watch?v=VS3qnKmmhIQ  <span class="c">(NFL, high confidence 0.9)</span>
+     <span class="c">"Browns rookie receivers are outrageous! TD by KC Concepcion!!"</span>
+
+<span class="c"># Or every big play for a team. It calls get_highlights:</span>
+<span class="hl">get_highlights</span> {<span class="k">"team"</span>: <span class="s">"DET"</span>, <span class="k">"types"</span>: [<span class="s">"td"</span>, <span class="s">"safety"</span>], <span class="k">"week"</span>: <span class="n">13</span>}
+
+4 plays found; 3 of those listed have clips.
+<span class="hl">DET @ ATL Q1 9:13: Jared Goff 38-yard TD pass to Isaac TeSlaa</span> [td]
+   <span class="r">▶</span> espn.com/video/clip/_/id/50704412  <span class="c">(ESPN, high confidence 1)</span>
+<span class="hl">DET @ ATL Q1 7:04: Za'Darius Smith sacks Jared Goff for a loss of 7 (safety)</span>
+   <span class="r">▶</span> espn.com/video/clip/_/id/50704767  <span class="c">(ESPN, high confidence 1)</span>
+<span class="c">…</span></code></pre>
+<pre class="term-pre" data-mode="apps" data-copy="npx github:svvayyy/instant-replay serve" hidden><code><span class="p">$</span> npx github:svvayyy/instant-replay serve
+<span class="c">[instant-replay] listening on http://127.0.0.1:8787  (demo page at /, API at /v1)</span>
+
+<span class="p">$</span> curl "localhost:8787/v1/highlights?week=13&amp;team=CLE&amp;types=td"
+{
+  <span class="k">"week"</span>: <span class="n">13</span>, <span class="k">"total"</span>: <span class="n">4</span>,
+  <span class="k">"plays"</span>: [
+    …
+    {
+      <span class="k">"description"</span>: <span class="s">"Shedeur Sanders 66-yard TD pass to KC Concepcion"</span>,
+      <span class="k">"game"</span>: <span class="s">"CIN @ CLE"</span>, <span class="k">"period"</span>: <span class="n">1</span>, <span class="k">"clock"</span>: <span class="s">"7:56"</span>, <span class="k">"yards"</span>: <span class="n">66</span>,
+      <span class="k">"clips"</span>: [
+        { <span class="k">"source"</span>: <span class="s">"espn"</span>, <span class="k">"exact"</span>: <span class="n">true</span>, <span class="k">"confidence"</span>: <span class="n">1</span>,
+          <span class="k">"url"</span>: <span class="s">"https://www.espn.com/video/clip/_/id/50704505/…"</span> },
+        { <span class="k">"source"</span>: <span class="s">"youtube"</span>, <span class="k">"channel"</span>: <span class="s">"NFL"</span>, <span class="k">"confidence"</span>: <span class="n">1</span>,
+          <span class="k">"embedUrl"</span>: <span class="s">"https://www.youtube.com/embed/PlkVPLhAZvA"</span>,
+          <span class="k">"reasons"</span>: [<span class="s">"names KC Concepcion"</span>, <span class="s">"66 yards"</span>, <span class="s">"TD"</span>] }
+      ]
+    },
+    …
+  ]
+}</code></pre>
+<pre class="term-pre" data-mode="cli" data-copy="npx github:svvayyy/instant-replay --week 13 --team CLE --types td" hidden><code><span class="p">$</span> npx github:svvayyy/instant-replay --week 13 --team CLE --types td
+
+<span class="hl">CIN @ CLE  10-24  (11:16 - 4th)</span>
+  Q1 13:10  Dylan Sampson 17-yard TD run  [td]
+            <span class="r">▶</span> <span class="c">espn.com/video/clip/_/id/50704276  ESPN · high 1</span>
+            <span class="r">▶</span> <span class="c">youtube.com/shorts/BvbVK32Etbo  Cleveland Browns · high 0.87</span>
+  Q1  9:33  Samaje Perine 4-yard TD run  [td]
+            <span class="r">▶</span> <span class="c">espn.com/video/clip/_/id/50704500  ESPN · high 1</span>
+            <span class="r">▶</span> <span class="c">youtube.com/watch?v=VxUzLK1oAk0  NFL · high 0.98</span>
+  Q1  7:56  Shedeur Sanders 66-yard TD pass to KC Concepcion  [td]
+            <span class="r">▶</span> <span class="c">espn.com/video/clip/_/id/50704505  ESPN · high 1</span>
+            <span class="r">▶</span> <span class="c">youtube.com/shorts/PlkVPLhAZvA  NFL · high 1</span>
+  Q3 10:48  Shedeur Sanders 3-yard TD pass to Jerry Jeudy  [td]
+            <span class="r">▶</span> <span class="c">espn.com/video/clip/_/id/50705549  ESPN · high 1</span>
+            <span class="r">▶</span> <span class="c">youtube.com/shorts/NcjeyExMSqA  Cleveland Browns · high 0.8</span>
+
+<span class="ok">4 plays, 4 with clips.</span></code></pre>
+          </div>
+        </div>
       </div>
-      <p class="note">Results cover today’s games unless you pass a <code>date</code> or <code>week</code>. Pick the plays you want: touchdowns, long runs and catches (you set the yards), turnovers, sacks, 50+ yard field goals, big returns, safeties, blocked kicks or 4th-down conversions. The <a href="https://github.com/svvayyy/instant-replay#readme">README</a> has every option.</p>
+      <p class="note">Real output from Week 13 of the 2026 season, trimmed to fit: links are shortened and some fields are left out. Results cover today’s games unless you pass a <code>date</code> or <code>week</code>. You can ask for touchdowns, long runs and catches (you set the yards), turnovers, sacks, 50+ yard field goals, big returns, safeties, blocked kicks or 4th-down conversions. The <a href="https://github.com/svvayyy/instant-replay#readme">README</a> has every option.</p>
     </section>
 
     <section class="steps" id="matching" aria-labelledby="steps-title">
       <h2 class="title" id="steps-title">How it finds the clip</h2>
-      <ol>
+      <ol class="step-list">
         <li>
-          <span class="step-num">1</span>
+          <span class="step-num" aria-hidden="true">01</span>
           <h3>Reads every play</h3>
           <p>ESPN’s play-by-play, turned into who did what, how far and when. “S.Sanders pass short middle to K.Concepcion for 66 yards” becomes a 66-yard TD pass from Shedeur Sanders to KC Concepcion.</p>
         </li>
         <li>
-          <span class="step-num">2</span>
+          <span class="step-num" aria-hidden="true">02</span>
           <h3>Watches the official feeds</h3>
           <p>ESPN’s clips, plus the YouTube channels of the NFL and all 32 teams. Every channel ID is checked by hand.</p>
         </li>
         <li>
-          <span class="step-num">3</span>
+          <span class="step-num" aria-hidden="true">03</span>
           <h3>Matches the exact play</h3>
           <p>ESPN clips name the play they show. YouTube titles are scored on player names, yards, words like “TD” or “pick”, the teams, and how soon after the play they went up.</p>
         </li>
         <li>
-          <span class="step-num">4</span>
+          <span class="step-num" aria-hidden="true">04</span>
           <h3>Shows its work</h3>
           <p>Every clip comes with a confidence score and the reasons behind it. Warmups, cleats and tunnel walks match nothing.</p>
         </li>
@@ -195,7 +199,7 @@
 
     <section class="fine" aria-labelledby="fine-title">
       <h2 class="title" id="fine-title">Good to know</h2>
-      <ul>
+      <ul class="fine-list">
         <li><h3>Links, not copies</h3><p>Instant Replay never downloads or rehosts video. It links to and embeds the clips the NFL and teams posted, so the views go to them.</p></li>
         <li><h3>Not every play gets a clip</h3><p>Official channels post touchdowns, turnovers and wild plays, not every 22-yard catch. Those plays just come back without one.</p></li>
         <li><h3>Unofficial data</h3><p>ESPN’s play data is public but undocumented, so it can change. This project isn’t affiliated with the NFL, ESPN, YouTube or any team.</p></li>
@@ -210,6 +214,6 @@
   </footer>
 
   <script type="module" src="background.js?v=a805e60e86"></script>
-  <script type="module" src="app.js?v=582d6e3f20"></script>
+  <script type="module" src="app.js?v=797fa5bde9"></script>
 </body>
 </html>
