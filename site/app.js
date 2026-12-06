@@ -128,7 +128,7 @@ function sourceName(clip) {
 function scorebug(play) {
   const t = new Set(play.tags || play.categories || []);
   const defense = t.has('turnover') || t.has('safety') || t.has('sack');
-  const team = (defense ? play.defense : play.offense) || '';
+  const team = teamOf(play) || (defense ? play.defense : play.offense) || '';
   let head = 'Big play';
   if (t.has('td') && t.has('turnover')) head = t.has('int') ? 'Pick six' : 'Defensive TD';
   else if (t.has('td')) head = 'Touchdown';
@@ -231,11 +231,18 @@ function card(play) {
         links.childElementCount ? links : null)));
 }
 
+/** The team that made the play: the scorer's team, or the defense on a turnover, sack or safety. */
+function teamOf(play) {
+  if (play.star?.team) return play.star.team;
+  const t = new Set(play.tags || []);
+  return t.has('turnover') || t.has('sack') || t.has('safety') ? play.defense : play.offense;
+}
+
 function visiblePlays() {
   const { filter, team, sort } = state;
   let plays = state.plays;
   if (filter !== 'all') plays = plays.filter((p) => p.categories?.includes(filter));
-  if (team) plays = plays.filter((p) => p.offense === team || p.defense === team);
+  if (team) plays = plays.filter((p) => teamOf(p) === team);
   return [...plays].sort(sort === 'recent' ? (a, b) => time(b) - time(a) : (a, b) => (b.impact ?? 0) - (a.impact ?? 0) || time(b) - time(a));
 }
 
@@ -402,7 +409,7 @@ function dropdown({ label, getOptions, value, onChange }) {
 function setupControls(data) {
   // Counts follow the other filters, so a choice never leads to an empty page by surprise.
   const matches = ({ filter = state.filter, team = state.team } = {}) => state.plays.filter((p) =>
-    (filter === 'all' || p.categories?.includes(filter)) && (!team || p.offense === team || p.defense === team)).length;
+    (filter === 'all' || p.categories?.includes(filter)) && (!team || teamOf(p) === team)).length;
 
   const names = new Map(data.games.flatMap((g) => [[g.away.abbr, g.away.name], [g.home.abbr, g.home.name]]));
   const teams = [...new Set(data.games.filter((g) => g.state !== 'pre').flatMap((g) => [g.away.abbr, g.home.abbr]).filter(Boolean))]
