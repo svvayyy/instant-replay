@@ -349,6 +349,44 @@ export function parseSummary(summary, game) {
   return plays;
 }
 
+/**
+ * The player a play is about: whoever scored, picked it off, recovered or forced the
+ * fumble, made the sack, blocked the kick, returned it or kicked the field goal.
+ * On an offensive TD that's the receiver or runner, not the quarterback.
+ */
+export function starOf(play) {
+  const t = new Set(play.tags || []);
+  const order = t.has('td') && t.has('int') ? ['interceptor']
+    : t.has('td') && t.has('fumble_lost') ? ['recoverer', 'forcer']
+    : t.has('int') ? ['interceptor']
+    : t.has('fumble_lost') ? ['recoverer', 'forcer'] // a muffed return goes to whoever recovered it
+    : t.has('return') ? ['returner']
+    : t.has('sack') || t.has('safety') ? ['sacker']
+    : t.has('blocked') ? ['blocker']
+    : play.kind === 'fg' ? ['kicker']
+    : ['receiver', 'rusher', 'passer'];
+  for (const role of order) {
+    const pl = (play.players || []).find((x) => x.role === role);
+    if (pl) return pl;
+  }
+  return null;
+}
+
+/** The team that made the play: the star's team, else the defense on takeaways, sacks and safeties. */
+export function teamOf(play) {
+  const star = starOf(play);
+  if (star?.team) return star.team;
+  // No name to go on. ESPN files a kickoff under the receiving team's drive and a punt
+  // under the punting team's, so special teams need their own rules.
+  const t = new Set(play.tags || []);
+  const punt = play.kind === 'punt';
+  if (t.has('blocked')) return play.defense;
+  if (t.has('turnover')) return punt ? play.offense : play.defense; // a muffed punt goes to the punting team
+  if (t.has('return')) return punt ? play.defense : play.offense;
+  if (t.has('sack') || t.has('safety')) return play.defense;
+  return play.offense;
+}
+
 // ---------------------------------------------------------------------------
 // Highlight categories
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// instant-replay CLI: highlights | games | find | play | serve | mcp
+// instant-replay CLI: highlights | games | find | play | watch | serve | mcp
 
-import { createClipStore, createReplay } from '../src/index.js';
+import { createClipStore, createHttp, createReplay } from '../src/index.js';
 import { runMcpServer } from '../src/mcp.js';
 import { createServer } from '../src/server.js';
+import { runWatch } from '../src/watch.js';
 
 const HELP = `instant-replay: big NFL plays + official clips of that exact play
 
@@ -12,6 +13,9 @@ Usage:
   instant-replay games [--date D|--week N]
   instant-replay find "<what happened>" [--date D]
   instant-replay play <espnPlayId>
+  instant-replay watch --players "Saquon Barkley,MIN D/ST" [--types td]
+                                           Alerts as they happen: each new play, then its
+                                           clip, then any correction (one line each)
   instant-replay serve [--port 8787] [--host 127.0.0.1]   HTTP API + demo page
   instant-replay mcp                       MCP server on stdio (for AI agents)
 
@@ -20,7 +24,12 @@ Options:
   --week N            regular-season week instead of a date
   --game ID           one ESPN game id
   --team ABBR         e.g. CLE, KC, SF
-  --player NAME       only plays involving this player
+  --players LIST      only plays involving these players: full names or ESPN ids,
+                      comma-separated; "MIN D/ST" for a team defense; "Josh Allen (BUF)"
+                      to pin a player to a team
+  --player TEXT       older, looser filter: any player whose name contains TEXT
+  --cursor C          "now", "start" or a cursor from the last --json result: only
+                      what changed since then
   --types LIST        td,long,turnover,int,fumble,sack,fg,return,safety,blocked,fourth_down,all
   --min-yards N       threshold for "long" plays (default 20)
   --min-confidence X  hide clips below X, 0-1 (default 0.5)
@@ -28,6 +37,18 @@ Options:
   --sort time|impact|yards
   --json              print raw JSON
   --no-store          don't read/write the local clip cache
+
+Watch options:
+  --players-file F    players, one per line (re-read when the file changes)
+  --interval S        seconds between checks while a game is on (default 60)
+  --idle-interval S   seconds between checks otherwise (default 300)
+  --format F          text (default), json or compact: one line per event
+  --webhook URL       POST each event there (repeat for more than one)
+  --webhook-format F  json (default: the event plus text/content), discord or slack
+  --state FILE        where it remembers what it reported
+                      (default ~/.cache/instant-replay/watch-<filters>.json)
+  --backlog           also report plays that happened before it started
+  --once              check once and exit
 
 Env:
   YOUTUBE_API_KEY         optional; lets older games find clips past the RSS window
@@ -37,18 +58,27 @@ Env:
 
 function parseArgs(argv) {
   const out = { _: [] };
+  const set = (key, value) => {
+    // A flag given twice (--webhook a --webhook b) becomes a list.
+    if (key in out) out[key] = [].concat(out[key], value);
+    else out[key] = value;
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
-      const [k, inline] = a.slice(2).split('=', 2);
+      const eq = a.indexOf('=');
+      const k = eq >= 0 ? a.slice(2, eq) : a.slice(2);
       const key = k.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-      if (inline !== undefined) out[key] = inline;
-      else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('--')) out[key] = argv[++i];
-      else out[key] = true;
+      if (eq >= 0) set(key, a.slice(eq + 1));
+      else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('--')) set(key, argv[++i]);
+      else set(key, true);
     } else out._.push(a);
   }
   return out;
 }
+
+const list = (v) => (v == null || v === true ? [] : [].concat(v).flatMap((x) => String(x).split(',')).map((x) => x.trim()).filter(Boolean));
+const one = (v) => (Array.isArray(v) ? v.at(-1) : v);
 
 const args = parseArgs(process.argv.slice(2));
 const command = args._[0] ?? 'highlights';
@@ -58,20 +88,24 @@ if (args.help || args.h || command === 'help') {
 }
 
 const log = (m) => process.stderr.write(`[instant-replay] ${m}\n`);
-const replay = createReplay({ store: createClipStore({ file: args.store === false || args.noStore ? null : undefined, log }), log });
+const http = createHttp();
+const replay = createReplay({ http, store: createClipStore({ file: args.store === false || args.noStore ? null : undefined, log }), log });
 
 const opts = {
-  date: args.date,
-  week: args.week,
-  gameId: args.game,
-  team: args.team,
-  player: args.player,
-  types: args.types,
-  minYards: args.minYards,
-  minConfidence: args.minConfidence,
+  date: one(args.date),
+  week: one(args.week),
+  gameId: one(args.game),
+  team: one(args.team),
+  players: list(args.players),
+  player: one(args.player),
+  types: one(args.types),
+  minYards: one(args.minYards),
+  minConfidence: one(args.minConfidence),
   onlyWithClips: args.withClips === true,
-  sort: args.sort,
-  limit: args.limit,
+  sort: one(args.sort),
+  limit: one(args.limit),
+  cursor: one(args.cursor),
+  scope: one(args.scope),
 };
 
 function printPlay(p) {
@@ -85,6 +119,14 @@ async function main() {
     case 'highlights': {
       const data = await replay.highlights(opts);
       if (args.json) return console.log(JSON.stringify(data, null, 2));
+      if (data.cursor) {
+        for (const p of data.plays) console.log(`${p.change === 'clip' ? 'CLIP' : 'NEW'}  ${p.alert.replace(/\s*\n\s*/g, ' ')}`);
+        for (const c of data.corrections) console.log(`CORRECTION  ${c.alert.replace(/\s*\n\s*/g, ' ')}`);
+        if (!data.plays.length && !data.corrections.length) console.log(data.since ? `Nothing new since ${data.since}.` : 'Nothing to report yet.');
+        data.notes.forEach((n) => console.log(`note: ${n}`));
+        console.log(`\nnext cursor: ${data.cursor}`);
+        return;
+      }
       for (const g of data.games) {
         const plays = data.plays.filter((p) => p.gameId === g.id);
         if (!plays.length && g.state === 'pre') continue;
@@ -118,6 +160,33 @@ async function main() {
       if (args.json) return console.log(JSON.stringify(data, null, 2));
       console.log(data.game.shortName);
       printPlay(data.play);
+      return;
+    }
+    case 'watch': {
+      const controller = new AbortController();
+      process.on('SIGINT', () => controller.abort());
+      process.on('SIGTERM', () => controller.abort());
+      await runWatch({
+        replay,
+        http,
+        players: list(args.players ?? args.player),
+        playersFile: one(args.playersFile),
+        types: one(args.types),
+        minYards: one(args.minYards),
+        minConfidence: one(args.minConfidence),
+        onlyWithClips: args.withClips === true,
+        interval: Number(one(args.interval) ?? 60),
+        idleInterval: Number(one(args.idleInterval) ?? 300),
+        webhooks: args.webhook == null || args.webhook === true ? [] : [].concat(args.webhook).map(String), // verbatim: URLs can contain commas
+        webhookFormat: one(args.webhookFormat) ?? 'json',
+        format: one(args.format) ?? 'text',
+        statePath: one(args.state),
+        backlog: args.backlog === true,
+        once: args.once === true,
+        signal: controller.signal,
+        log: (m) => process.stderr.write(`[instant-replay watch] ${m}\n`),
+      });
+      replay.store.flush();
       return;
     }
     case 'serve': {

@@ -2,30 +2,39 @@
 // This file wires ESPN play-by-play, the YouTube sources, the clip store and the
 // matcher into one service used by the HTTP API, the MCP server and the CLI.
 
+import { correctionAlert, playAlert, playLabel } from './alerts.js';
+import { commit, decodeCursor, emptyState, fitCursor, planChanges, rulingOf } from './cursor.js';
 import { etDate, fetchScoreboard, fetchSummary, gameFromSummary, normalizeDate } from './espn.js';
 import { createHttp, VERSION } from './http.js';
 import { matchClips, searchPlays } from './match.js';
-import { CATEGORIES, DEFAULT_TYPES, categoriesFor, isNotable, parseSummary, parseTypes } from './plays.js';
+import { ambiguityNotes, matchPlayers, parsePlayers, playersKey, resolvePlayers } from './players.js';
+import { CATEGORIES, DEFAULT_TYPES, categoriesFor, isNotable, parseSummary, parseTypes, starOf } from './plays.js';
 import { fetchEspnClips } from './sources/espn-clips.js';
 import { checkEmbeddable, fetchChannelRss, fetchChannelUploadsApi } from './sources/youtube.js';
 import { createClipStore } from './store.js';
 import { NFL_CHANNEL, TEAMS, canonicalAbbr } from './teams.js';
 import { normalize } from './text.js';
+import { badRequest, mapLimit, notFound, shortHash } from './util.js';
 
-export { VERSION, CATEGORIES, DEFAULT_TYPES, checkEmbeddable, createHttp, createClipStore };
+export { VERSION, CATEGORIES, DEFAULT_TYPES, checkEmbeddable, createHttp, createClipStore, parsePlayers, resolvePlayers };
 
 const HOUR = 3_600_000;
+// What a team defense / special teams gets credit for, whatever `types` says.
+const DST_TYPES = ['td', 'turnover', 'safety', 'blocked', 'return'];
 
-function badRequest(message) {
-  const err = new Error(message);
-  err.status = 400;
-  return err;
-}
+const truthy = (v) => v === true || v === 'true' || v === '1';
+const playTime = (p) => Date.parse(p.wallclock) || 0;
 
-function notFound(message) {
-  const err = new Error(message);
-  err.status = 404;
-  return err;
+/** "CLE,SF" or ["CLE", "SF"] -> ["CLE", "SF"]. */
+function parseTeams(input) {
+  if (input == null || input === '') return [];
+  const list = (Array.isArray(input) ? input : String(input).split(',')).map((s) => String(s).trim()).filter(Boolean);
+  if (list.length > 32) throw badRequest('Too many teams');
+  return [...new Set(list.map((t) => {
+    const abbr = canonicalAbbr(t);
+    if (!abbr) throw badRequest(`Unknown team "${t}". Use an abbreviation like CLE, KC, SF.`);
+    return abbr;
+  }))];
 }
 
 function num(value, fallback, { min = -Infinity, max = Infinity, name = 'value' } = {}) {
@@ -33,19 +42,6 @@ function num(value, fallback, { min = -Infinity, max = Infinity, name = 'value' 
   const n = Number(value);
   if (!Number.isFinite(n) || n < min || n > max) throw badRequest(`Invalid ${name} "${value}"`);
   return n;
-}
-
-async function mapLimit(items, limit, fn) {
-  const out = new Array(items.length);
-  let next = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i], i);
-    }
-  });
-  await Promise.all(workers);
-  return out;
 }
 
 export function publicClip(clip) {
@@ -68,6 +64,11 @@ function publicPlayer({ lastKey, firstKey, primary, ...rest }) {
   return rest;
 }
 
+function publicStar(play) {
+  const star = starOf(play);
+  return star ? { id: star.id ?? null, name: star.name, team: star.team ?? null, role: star.role } : null;
+}
+
 /**
  * @param {object} [opts]
  * @param {object} [opts.http]           from createHttp(); inject a fake one in tests
@@ -75,6 +76,7 @@ function publicPlayer({ lastKey, firstKey, primary, ...rest }) {
  * @param {string} [opts.youtubeApiKey]  optional, unlocks older games
  * @param {Function} [opts.log]
  * @param {Function} [opts.now]          () => Date, for tests
+ * @param {object} [opts.slateTtlMs]     how long built results are reused: { live, idle }
  */
 export function createReplay({
   http = createHttp(),
@@ -82,6 +84,7 @@ export function createReplay({
   youtubeApiKey = process.env.YOUTUBE_API_KEY || null,
   log = (msg) => process.stderr.write(`[instant-replay] ${msg}\n`),
   now = () => new Date(),
+  slateTtlMs = { live: 20_000, idle: 120_000 },
 } = {}) {
   const slates = new Map();
 
@@ -142,7 +145,23 @@ export function createReplay({
     return sources;
   }
 
-  async function resolveGames({ date, week, season, gameId } = {}) {
+  async function resolveGames({ date, week, season, gameId, recent } = {}) {
+    if (recent) {
+      // Live games plus anything from the last 30 hours: survives midnight in the middle
+      // of a night game, and keeps finished games around for clips that arrive late.
+      const t = now();
+      const today = etDate(t);
+      const cutoff = t.getTime() - 30 * HOUR;
+      // Every US Eastern date the window touches (two, or three just after midnight).
+      const dates = [];
+      for (let ms = cutoff; ms < t.getTime() + 6 * HOUR; ms += 6 * HOUR) dates.push(etDate(new Date(Math.min(ms, t.getTime()))));
+      dates.splice(0, dates.length, ...new Set(dates));
+      const boards = await Promise.all(dates.map((date) => fetchScoreboard(http, { date })));
+      const byId = new Map();
+      for (const g of boards.flat()) byId.set(g.id, g); // the latest date wins
+      const games = [...byId.values()].filter((g) => g.state !== 'post' || Date.parse(g.start) >= cutoff);
+      return { key: `recent:${today}`, label: { scope: 'recent' }, games };
+    }
     if (gameId != null && gameId !== '') {
       const id = String(gameId);
       const summary = await fetchSummary(http, id, { live: true });
@@ -164,18 +183,25 @@ export function createReplay({
 
   /** Everything for a set of games: plays, clips and the clip-to-play matches. Cached briefly. */
   async function getSlate(query = {}) {
-    const { key, label, games } = await resolveGames(query);
+    const resolved = await resolveGames(query);
+    const { label } = resolved;
+    // Only load the games these teams play in (e.g. the teams of the players being watched).
+    const teamSet = query.teams?.length ? new Set(query.teams) : null;
+    const games = teamSet ? resolved.games.filter((g) => teamSet.has(g.home.abbr) || teamSet.has(g.away.abbr)) : resolved.games;
+    const key = teamSet ? `${resolved.key}|${[...teamSet].sort().join(',')}` : resolved.key;
     const cached = slates.get(key);
     if (cached && cached.expires > Date.now()) return cached.promise;
 
     const promise = (async () => {
       const errors = [];
+      const failedGames = new Set();
       const playLists = await mapLimit(games, 4, async (g) => {
         if (g.state === 'pre') return [];
         try {
           const summary = await fetchSummary(http, g.id, { live: g.state !== 'post' });
           return parseSummary(summary, g);
         } catch (err) {
+          failedGames.add(g.id);
           errors.push({ source: 'espn', game: g.shortName, ok: false, error: err.message });
           return [];
         }
@@ -187,14 +213,14 @@ export function createReplay({
       const live = (c) => !c.expiresAt || Date.parse(c.expiresAt) > now().getTime();
       const clips = starts.length ? store.query({ from: new Date(Math.min(...starts) - HOUR), to: new Date(Math.max(...starts) + 72 * HOUR) }).filter(live) : [];
       const matched = matchClips({ games, plays: plays.filter(isNotable), allPlays: plays, clips });
-      return { key, label, games, plays, matched, clipsConsidered: clips, sources: [...errors, ...sources], builtAt: new Date().toISOString() };
+      return { key, label, games, plays, matched, clipsConsidered: clips, failedGames, sources: [...errors, ...sources], builtAt: new Date().toISOString() };
     })();
 
     const live = games.some((g) => g.state === 'in');
     const t = Date.now();
     for (const [k, v] of slates) if (v.expires <= t) slates.delete(k); // evict expired
     while (slates.size >= 50) slates.delete(slates.keys().next().value); // and cap
-    slates.set(key, { promise, expires: t + (live ? 20_000 : 120_000) });
+    slates.set(key, { promise, expires: t + (live ? slateTtlMs.live : slateTtlMs.idle) });
     promise.catch(() => slates.delete(key));
     return promise;
   }
@@ -224,6 +250,7 @@ export function createReplay({
       impact: play.impact,
       homeWinProbability: play.homeWinProbability,
       score: play.score,
+      star: publicStar(play),
       players: play.players.map(publicPlayer),
       text: play.text,
       clips: matches
@@ -246,6 +273,10 @@ export function createReplay({
     return { ...g, highlightVideos: (slate.matched.gameVideos.get(g.id) || []).map(publicClip) };
   }
 
+  /**
+   * Big plays with clips. With `cursor`, only what's new since that cursor: new plays,
+   * plays whose clip just arrived, and corrections. See README "Alerts and agents".
+   */
   async function highlights(opts = {}) {
     const types = parseTypes(opts.types);
     const minYards = num(opts.minYards, 20, { min: 0, max: 109, name: 'minYards' });
@@ -254,42 +285,165 @@ export function createReplay({
     const limit = num(opts.limit, 200, { min: 1, max: 1000, name: 'limit' });
     const team = opts.team ? canonicalAbbr(opts.team) : null;
     if (opts.team && !team) throw badRequest(`Unknown team "${opts.team}". Use an abbreviation like CLE, KC, SF.`);
-    const player = opts.player ? normalize(opts.player) : null;
+    const entries = parsePlayers(opts.players);
+    // The original single `player` filter keeps its loose meaning (any part of the name).
+    const legacyPlayer = opts.player ? normalize(opts.player) : null;
+    const teams = parseTeams(opts.teams);
+    const onlyWithClips = truthy(opts.onlyWithClips);
     const sort = opts.sort || 'time';
     if (!['time', 'impact', 'yards'].includes(sort)) throw badRequest('sort must be time, impact or yards');
+    if (opts.scope != null && opts.scope !== '' && opts.scope !== 'recent') throw badRequest('scope must be "recent" (or leave it out)');
 
-    const slate = await getSlate(opts);
+    const cursorIn = opts.cursor == null || opts.cursor === '' ? null : String(opts.cursor).trim();
+    const cursorMode = cursorIn !== null;
+    const prev = cursorMode && cursorIn !== 'now' && cursorIn !== 'start' ? decodeCursor(cursorIn) : null;
+    // A cursor follows live games by default, not a calendar day.
+    const explicitScope = [opts.date, opts.week, opts.gameId].some((v) => v != null && v !== '');
+    const recent = opts.scope === 'recent' || (cursorMode && !explicitScope);
+
+    const slate = await getSlate({ ...opts, recent, teams });
     let games = slate.games;
     if (opts.gameId) games = games.filter((g) => g.id === String(opts.gameId));
     if (team) games = games.filter((g) => g.home.abbr === team || g.away.abbr === team);
     const gameIds = new Set(games.map((g) => g.id));
+    const gameById = new Map(games.map((g) => [g.id, g]));
     const order = new Map(games.map((g, i) => [g.id, i]));
 
-    let items = slate.plays
-      .filter((p) => gameIds.has(p.gameId))
-      .map((p) => ({ p, categories: categoriesFor(p, types, { minYards }) }))
-      .filter((x) => x.categories.length);
-    if (minImpact) items = items.filter((x) => (x.p.impact ?? 0) >= minImpact);
-    if (player) items = items.filter((x) => x.p.players.some((pl) => normalize(pl.name).includes(player) || pl.lastKey === player));
+    const items = [];
+    const hitsPerPlay = [];
+    const coreIds = new Set(); // right kind of play for the right players, before impact/clip filters
+    for (const p of slate.plays) {
+      if (!gameIds.has(p.gameId)) continue;
+      let categories = categoriesFor(p, types, { minYards });
+      let matched = null;
+      if (entries.length) {
+        const hits = matchPlayers(p, entries);
+        const personal = categories.length ? hits.filter((h) => h.role !== 'defense') : [];
+        const dstHits = hits.filter((h) => h.role === 'defense');
+        const dstCategories = dstHits.length ? categoriesFor(p, DST_TYPES, { minYards }) : [];
+        if (!personal.length && !dstCategories.length) continue;
+        categories = [...new Set([...(personal.length ? categories : []), ...dstCategories])];
+        matched = [...personal, ...(dstCategories.length ? dstHits : [])];
+        hitsPerPlay.push(matched);
+      } else if (!categories.length) continue;
+      if (legacyPlayer && !p.players.some((pl) => normalize(pl.name).includes(legacyPlayer) || pl.lastKey === legacyPlayer)) continue;
+      coreIds.add(p.id);
+      if (minImpact && (p.impact ?? 0) < minImpact) continue;
+      items.push({ p, categories, matched });
+    }
 
-    let plays = items.map((x) => playOut(x.p, slate, { categories: x.categories, minConfidence }));
-    if (opts.onlyWithClips === true || opts.onlyWithClips === 'true' || opts.onlyWithClips === '1') plays = plays.filter((p) => p.clips.length);
-    if (sort === 'impact') plays.sort((a, b) => (b.impact ?? 0) - (a.impact ?? 0));
-    else if (sort === 'yards') plays.sort((a, b) => (b.yards ?? 0) - (a.yards ?? 0));
-    else plays.sort((a, b) => order.get(a.gameId) - order.get(b.gameId) || a.id.localeCompare(b.id, 'en', { numeric: true }));
-    const total = plays.length;
-    plays = plays.slice(0, limit);
+    const eligible = items.map((x) => {
+      const out = playOut(x.p, slate, { categories: x.categories, minConfidence });
+      return x.matched ? { ...out, matched: x.matched } : out;
+    });
+    let plays = onlyWithClips ? eligible.filter((p) => p.clips.length) : eligible;
+    const notes = [...notesFor(slate), ...ambiguityNotes(entries, hitsPerPlay)];
+    const filters = { types, minYards, minConfidence, minImpact, team, players: entries.map((e) => e.raw), player: opts.player ?? null, gameId: opts.gameId ?? null, sort, limit };
 
+    if (!cursorMode) {
+      if (sort === 'impact') plays.sort((a, b) => (b.impact ?? 0) - (a.impact ?? 0));
+      else if (sort === 'yards') plays.sort((a, b) => (b.yards ?? 0) - (a.yards ?? 0));
+      else plays.sort((a, b) => order.get(a.gameId) - order.get(b.gameId) || a.id.localeCompare(b.id, 'en', { numeric: true }));
+      const total = plays.length;
+      plays = plays.slice(0, limit);
+      return {
+        ...slate.label,
+        generatedAt: new Date().toISOString(),
+        filters,
+        total,
+        withClips: plays.filter((p) => p.clips.length).length,
+        games: games.map((g) => gameOut(g, slate)),
+        plays,
+        sources: slate.sources,
+        notes,
+      };
+    }
+
+    // ---- What's new since the cursor
+    const nowSec = Math.floor(now().getTime() / 1000);
+    const filterKey = shortHash(JSON.stringify([playersKey(entries), legacyPlayer, [...types].sort(), minYards, minConfidence, minImpact, onlyWithClips]));
+    // All plays that pass the filters (with or without a clip); "new" waits for a clip with onlyWithClips.
+    const byId = new Map(eligible.map((p) => [p.id, p]));
+    const allById = new Map(slate.plays.map((p) => [p.id, p]));
+    const current = new Map(eligible.map((p) => [p.id, {
+      gameId: p.gameId,
+      time: playTime(p),
+      flags: rulingOf(p.tags, starOf(allById.get(p.id) ?? p)?.lastKey ?? p.star?.name ?? null),
+      clip: p.clips[0] ? shortHash(p.clips[0].id) : '',
+      clips: new Set(p.clips.map((c) => shortHash(c.id))),
+      label: playLabel(p),
+    }]));
+    // Games whose plays loaded this time. Corrections are only judged for these, so a
+    // failed fetch never looks like every play being taken back.
+    const loaded = new Set(slate.plays.map((p) => p.gameId));
+    const scopeGames = new Set([...gameIds].filter((id) => loaded.has(id) && !slate.failedGames.has(id)));
+    const owners = new Map([...slate.matched.assignments].map(([clipId, a]) => [shortHash(clipId), a.playId]));
+    const base = prev ?? emptyState(nowSec);
+    const sameFilters = !prev || prev.q === filterKey;
+    const { next, events, silent } = planChanges(base, current, {
+      scopeGames,
+      sameFilters,
+      lookup: (id) => allById.get(id) ?? null,
+      clipOwner: (h) => owners.get(h) ?? null,
+      stillCounts: (id) => coreIds.has(id),
+      requireClip: onlyWithClips,
+    });
+    next.q = filterKey;
+    next.s = recent ? 'recent' : slate.key;
+    if (prev && !sameFilters) notes.push('Your filters changed since this cursor, so plays that no longer match were dropped without corrections.');
+
+    if (cursorIn === 'now') {
+      // Everything that exists right now is the starting point, with or without a clip, and
+      // anything ESPN logs later with an earlier time (a game that didn't load, a slow feed) too.
+      next.w = nowSec;
+      commit(next, [], current, { nowSec, scopeGames, silent: [...current].map(([playId, cur]) => ({ type: 'new', playId, gameId: cur.gameId })) });
+      notes.push('Watching from now on. Pass this cursor next time to get only what happens after this.');
+      return cursorResult({ slate, games, filters, notes, next, scopeGames, prev, plays: [], corrections: [], more: false });
+    }
+
+    const corrections = events.filter((e) => e.type === 'correction');
+    const changes = events
+      .filter((e) => e.type !== 'correction')
+      .sort((a, b) => playTime(byId.get(a.playId)) - playTime(byId.get(b.playId)) || a.playId.localeCompare(b.playId, 'en', { numeric: true }));
+    const delivered = changes.slice(0, limit);
+    commit(next, [...corrections, ...delivered], current, { nowSec, silent, scopeGames });
+
+    const outPlays = delivered.map((ev) => {
+      const p = byId.get(ev.playId);
+      return { ...p, change: ev.type, alert: playAlert(p, gameById.get(p.gameId), ev.type) };
+    });
+    const outCorrections = corrections.map((ev) => {
+      const game = gameById.get(ev.gameId) ?? slate.games.find((g) => g.id === ev.gameId) ?? null;
+      const raw = allById.get(ev.playId);
+      const nowPlay = byId.get(ev.playId) ?? (raw ? playOut(raw, slate, { categories: categoriesFor(raw, ['all'], { minYards }), minConfidence }) : null);
+      return {
+        playId: ev.playId,
+        gameId: ev.gameId,
+        game: game?.shortName ?? null,
+        reason: ev.reason,
+        label: ev.label,
+        play: nowPlay,
+        alert: correctionAlert(ev.reason, ev.label, nowPlay, game),
+      };
+    });
+    return cursorResult({ slate, games, filters, notes, next, scopeGames, prev, plays: outPlays, corrections: outCorrections, more: changes.length > delivered.length });
+  }
+
+  function cursorResult({ slate, games, filters, notes, next, scopeGames, prev, plays, corrections, more }) {
     return {
       ...slate.label,
       generatedAt: new Date().toISOString(),
-      filters: { types, minYards, minConfidence, minImpact, team, player: opts.player ?? null, gameId: opts.gameId ?? null, sort, limit },
-      total,
+      filters,
+      since: prev ? new Date(prev.t * 1000).toISOString() : null,
+      cursor: fitCursor(next, scopeGames),
+      more,
+      total: plays.length,
       withClips: plays.filter((p) => p.clips.length).length,
       games: games.map((g) => gameOut(g, slate)),
       plays,
+      corrections,
       sources: slate.sources,
-      notes: notesFor(slate),
+      notes,
     };
   }
 

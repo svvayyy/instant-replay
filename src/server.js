@@ -7,7 +7,7 @@ import { demoPage } from './demo.js';
 
 const ROUTES = {
   'GET /v1/games': 'Games for a date (?date=YYYY-MM-DD, default today US/Eastern) or ?week=N',
-  'GET /v1/highlights': 'Big plays with matched clips. ?date | ?week | ?game, &types=td,long,turnover,..., &minYards=20, &team=CLE, &player=Chase, &minConfidence=0.5, &minImpact=0.1, &onlyWithClips=true, &sort=time|impact|yards, &limit=',
+  'GET /v1/highlights': 'Big plays with matched clips. ?date | ?week | ?game, &types=td,long,turnover,..., &minYards=20, &team=CLE, &players=Saquon Barkley,MIN D/ST, &minConfidence=0.5, &minImpact=0.1, &onlyWithClips=true, &sort=time|impact|yards, &limit=. Add &cursor=now, then pass back the returned cursor, to get only new plays, newly arrived clips and corrections.',
   'GET /v1/plays/:playId': 'One play (any ESPN play id) with every candidate clip',
   'GET /v1/search': 'Find a play from a description: ?q=Concepcion 66 yard touchdown&date=...',
   'GET /v1/clips': 'Every clip considered for a date and which play it was matched to (debugging/transparency)',
@@ -49,6 +49,10 @@ function queryOpts(url) {
     gameId: q.game ?? q.gameId,
     team: q.team,
     player: q.player,
+    players: q.players,
+    teams: q.teams,
+    cursor: q.cursor,
+    scope: q.scope,
     types: q.types ?? q.type,
     minYards: q.minYards ?? q.min_yards,
     minConfidence: q.minConfidence ?? q.min_confidence,

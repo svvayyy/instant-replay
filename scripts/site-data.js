@@ -86,25 +86,6 @@ function compactClip(c) {
   return out;
 }
 
-/** The player the play is about: who scored, picked it off, made the sack... */
-function starOf(p) {
-  const t = new Set(p.tags || []);
-  const order = t.has('td') && t.has('int') ? ['interceptor']
-    : t.has('td') && t.has('fumble_lost') ? ['recoverer', 'forcer']
-    : t.has('return') ? ['returner']
-    : t.has('int') ? ['interceptor']
-    : t.has('fumble_lost') ? ['forcer', 'recoverer']
-    : t.has('sack') || t.has('safety') ? ['sacker']
-    : t.has('blocked') ? ['blocker']
-    : p.kind === 'fg' ? ['kicker']
-    : ['receiver', 'rusher', 'passer'];
-  for (const role of order) {
-    const pl = (p.players || []).find((x) => x.role === role && /^\d+$/.test(String(x.id || '')));
-    if (pl) return { id: String(pl.id), name: pl.name, team: pl.team ?? null };
-  }
-  return null;
-}
-
 function compactGame(g) {
   return {
     id: g.id,
@@ -203,7 +184,8 @@ async function main() {
         offense: p.offense,
         defense: p.defense,
         description: p.description,
-        star: starOf(p),
+        // The player the play is about (the library's `star`), when ESPN knows who it is.
+        star: p.star?.id ? { id: p.star.id, name: p.star.name, team: p.star.team } : null,
         kind: p.kind,
         tags: p.tags.filter((t) => KEEP_TAGS.has(t)),
         categories: p.categories,
